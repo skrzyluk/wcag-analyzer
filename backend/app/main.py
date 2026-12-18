@@ -124,7 +124,7 @@ def _combine_analysis_reports(analysis_ids: List[str]) -> dict:
         "filename": f"Raport zbiorczy - {len(reports)} plików",
         "status": "completed",
         "progress": 100,
-        "analysis_date": datetime.datetime.utcnow().isoformat() + "Z",
+        "analysis_date": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
         "summary": summary,
         "issues": combined_issues,
         "source_reports": source_reports,
@@ -209,7 +209,7 @@ def _run_analysis_sync(file_id: str, analysis_id: str) -> None:
         _store[analysis_id].update({
             "status":        "completed",
             "progress":      100,
-            "analysis_date": datetime.datetime.utcnow().isoformat() + "Z",
+            "analysis_date": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
             "summary":       summary,
             "issues":        issues_dict,
             "parsed_html":   parsed.html_content,
