@@ -130,11 +130,12 @@ const getFilenameFromDisposition = (disposition) => {
 // ── apiClient ─────────────────────────────────────────────────────────────
 
 export const apiClient = {
-  /** Bazowy URL z .env; fallback na localhost */
-  get baseURL() {
-    return (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL)
-      || 'http://localhost:8000'
-  },
+  /**
+   * Zawsze to samo źródło co strona: okno desktopowe serwuje UI i API z jednego
+   * (losowego) portu, a w dev `/api` przekierowuje proxy Vite. Celowo ignorujemy
+   * VITE_API_URL — stary `.env` z localhost:8000 psuł połączenie w aplikacji desktopowej.
+   */
+  baseURL: '',
 
   /**
    * Główna metoda request — obsługuje retry, timeout, parsowanie błędów.
@@ -409,8 +410,18 @@ export const analysisService = {
   },
 
   /**
-   * Pobierz listę analiz wczytanych automatycznie przy starcie ze wskazanego katalogu.
-   * @returns {Promise<{ preloaded: object[], total: number }>}
+   * Uruchom audyt wszystkich plików MHTML ze wskazanego folderu (w tle).
+   * Wynik: folder "Wynik audytu <data>" na Pulpicie (zbiorczy XLSX + DOCX).
+   * @param   {string} path - ścieżka folderu
+   * @returns {Promise<{ files: number }>}
+   */
+  auditFolder(path) {
+    return apiClient.post('/api/audit-folder', { path })
+  },
+
+  /**
+   * Postęp audytu folderu: lista analiz + stan audytu.
+   * @returns {Promise<{ preloaded: object[], total: number, running: boolean, output_dir: string|null, error: string|null }>}
    */
   getPreloaded() {
     return apiClient.get('/api/preloaded')

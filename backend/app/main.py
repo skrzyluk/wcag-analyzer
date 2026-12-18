@@ -6,6 +6,8 @@ Endpoints:
   GET  /api/health             - sprawdzenie stanu serwera
   POST /api/upload             - upload pojedynczego pliku MHTML
   POST /api/upload-batch       - upload wielu plikow MHTML naraz
+  POST /api/audit-folder       - audyt folderu MHTML -> raport zbiorczy na Pulpicie
+  GET  /api/preloaded          - postep audytu folderu
   POST /api/analyze/{id}       - uruchom analize WCAG
   GET  /api/status/{id}        - status analizy (polling)
   GET  /api/report/{id}        - pobierz raport
@@ -44,10 +46,8 @@ _store: dict = {}
 MAX_FILE_SIZE = 50 * 1024 * 1024
 MAX_BATCH_FILES = 40
 
-LOCAL_FILES_DIR = Path(os.getenv("WCAG_FILES_DIR", r"C:\wcag"))
-OUTPUT_DIR      = Path(os.getenv("WCAG_OUTPUT_DIR", str(LOCAL_FILES_DIR / "raporty")))
 _preloaded_analyses: list[str] = []
-_autoloaded_filenames: set[str] = set()
+_audit_state: dict = {"running": False, "output_dir": None, "error": None}
 
 
 def _download_headers(filename: str) -> dict:
@@ -77,12 +77,6 @@ def _combine_analysis_reports(analysis_ids: List[str]) -> dict:
 
     if not reports:
         raise HTTPException(status_code=400, detail="Brak raportow do polaczenia.")
-
-    if len(reports) > MAX_BATCH_FILES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Mozna polaczyc maksymalnie {MAX_BATCH_FILES} raportow."
-        )
 
     combined_id = str(uuid.uuid4())
     combined_issues = []
@@ -231,169 +225,128 @@ def _run_analysis_sync(file_id: str, analysis_id: str) -> None:
 
 
 # ----------------------------------------------
-# ZAPIS RAPORTÓW NA DYSK (XLSX + DOCX)
+# AUDYT FOLDERU — analiza wskazanego folderu + raport zbiorczy na Pulpicie
 # ----------------------------------------------
 
-def _save_reports_to_disk(analysis_id: str) -> None:
-    """Po udanej analizie zapisuje XLSX i DOCX do OUTPUT_DIR."""
-    r = _store.get(analysis_id)
-    if not r or r.get("status") != "completed":
-        return
-
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    filename_base = r.get("filename", "raport").rsplit(".", 1)[0]
-    safe_base = re.sub(r'[\\/:*?"<>|]+', "_", filename_base)[:80]
-
-    # ── XLSX ──────────────────────────────────────────────────────────
-    try:
-        from app.services.issue_mapper import IssueMapper, resolve_page_prefix
-        from app.services.xlsx_report_generator import XLSXReportGenerator
-        from app.services.focus_order_analyzer import FocusOrderAnalyzer
-        from bs4 import BeautifulSoup
-
-        sheet_name = filename_base[:31] or "Analiza"
-        prefix     = resolve_page_prefix(filename_base)
-
-        focus_steps = None
-        raw_html = r.get("parsed_html")
-        if raw_html:
-            try:
-                soup = BeautifulSoup(raw_html, "lxml")
-                focus_steps = FocusOrderAnalyzer().analyze(soup)
-            except Exception:
-                pass
-
-        mapper = IssueMapper()
-        page   = mapper.map_page(
-            issues=r.get("issues", []),
-            sheet_name=sheet_name,
-            title=f"{sheet_name} — audyt WCAG 2.1 AA",
-            description=f"Plik źródłowy: {r.get('filename', '')}",
-            prefix=prefix,
-        )
-        xlsx_path = OUTPUT_DIR / f"{safe_base}_audyt.xlsx"
-        XLSXReportGenerator().generate_file([page], str(xlsx_path), focus_steps=focus_steps)
-        print(f"[autoload] Zapisano XLSX: {xlsx_path.name}")
-    except Exception as exc:
-        print(f"[autoload] Błąd XLSX dla {r.get('filename')}: {exc}")
-
-    # ── DOCX ──────────────────────────────────────────────────────────
-    try:
-        from app.services.docx_report_generator import DOCXReportGenerator
-        docx_path = OUTPUT_DIR / f"{safe_base}_audyt.docx"
-        DOCXReportGenerator().generate_file(r, str(docx_path))
-        print(f"[autoload] Zapisano DOCX: {docx_path.name}")
-    except Exception as exc:
-        print(f"[autoload] Błąd DOCX dla {r.get('filename')}: {exc}")
+SUMMARY_XLSX = "Audyt_WCAG_zbiorczy.xlsx"
+SUMMARY_DOCX = "Audyt_WCAG_zbiorczy.docx"
+_audit_task: asyncio.Task | None = None  # referencja, by GC nie usunal zadania w tle
 
 
-def _collect_completed_reports() -> list[dict]:
-    """Zwraca wszystkie ukończone analizy z wynikami (pomija wpisy plików i zbiorcze)."""
-    reports = []
-    for entry in _store.values():
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("status") != "completed" or entry.get("combined"):
-            continue
-        if "issues" not in entry:
-            continue
-        reports.append(entry)
-    return reports
-
-
-def _save_aggregate_md() -> None:
-    """Buduje zbiorczy raport MD ze wszystkich ukończonych analiz i zapisuje do OUTPUT_DIR."""
-    reports = _collect_completed_reports()
-    if not reports:
-        return
-    try:
-        from app.services.markdown_report_generator import MarkdownReportGenerator
-        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        md_path = OUTPUT_DIR / "raport_zbiorczy_WCAG.md"
-        MarkdownReportGenerator().generate_file(reports, str(md_path))
-        print(f"[autoload] Zapisano zbiorczy raport MD: {md_path.name} ({len(reports)} podstron)")
-    except Exception as exc:
-        print(f"[autoload] Błąd zbiorczego raportu MD: {exc}")
-
-
-# ----------------------------------------------
-# AUTOLOAD — wczytaj i analizuj pliki przy starcie
-# ----------------------------------------------
-
-async def _autoload_directory() -> None:
-    """Skanuje LOCAL_FILES_DIR i analizuje znalezione pliki MHTML w tle."""
-    if not LOCAL_FILES_DIR.exists() or not LOCAL_FILES_DIR.is_dir():
-        print(f"[autoload] Katalog nie istnieje: {LOCAL_FILES_DIR}")
-        return
-
-    mhtml_files = [
-        p for p in LOCAL_FILES_DIR.iterdir()
+def _find_mhtml_files(src: Path) -> list[Path]:
+    return sorted(
+        p for p in src.rglob("*")
         if p.suffix.lower() in (".mhtml", ".mht") and p.is_file()
-    ]
-    if not mhtml_files:
-        print("[autoload] Brak plików MHTML w katalogu.")
-        return
+    )
 
-    print(f"[autoload] Znaleziono {len(mhtml_files)} plików — rozpoczynam analizę.")
+
+def _desktop_dir() -> Path:
+    """Pulpit uzytkownika — z rejestru, bo moze byc przeniesiony (np. do OneDrive)."""
+    try:
+        import winreg
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+        ) as key:
+            return Path(os.path.expandvars(winreg.QueryValueEx(key, "Desktop")[0]))
+    except (ImportError, OSError):
+        return Path.home() / "Desktop"
+
+
+def _new_output_dir() -> Path:
+    """Tworzy 'Wynik audytu RRRR-MM-DD' na Pulpicie; nie nadpisuje wczesniejszego audytu."""
+    base = _desktop_dir() / f"Wynik audytu {datetime.date.today().isoformat()}"
+    out, n = base, 2
+    while out.exists():
+        out = base.with_name(f"{base.name} ({n})")
+        n += 1
+    out.mkdir(parents=True)
+    return out
+
+
+def _save_audit_summary(analysis_ids: list[str]) -> Path:
+    """Zapisuje jeden zbiorczy XLSX i jeden zbiorczy DOCX dla wszystkich ukonczonych analiz."""
+    from app.services.issue_mapper import IssueMapper, resolve_page_prefix
+    from app.services.xlsx_report_generator import XLSXReportGenerator
+    from app.services.docx_report_generator import DOCXReportGenerator
+
+    completed = [a for a in analysis_ids if _store.get(a, {}).get("status") == "completed"]
+    if not completed:
+        raise RuntimeError("Zaden plik nie zostal poprawnie przeanalizowany.")
+
+    mapper, pages, used = IssueMapper(), [], set()
+    for analysis_id in completed:
+        r = _store[analysis_id]
+        base = r.get("filename", "raport").rsplit(".", 1)[0]
+        # Nazwa arkusza Excel: max 31 znakow, bez []:*?/\ i unikalna
+        clean = re.sub(r"[\[\]:*?/\\]", "_", base) or "Analiza"
+        sheet, n = clean[:31], 2
+        while sheet.lower() in used:
+            suffix = f" ({n})"
+            sheet = clean[:31 - len(suffix)] + suffix
+            n += 1
+        used.add(sheet.lower())
+        pages.append(mapper.map_page(
+            issues=r.get("issues", []),
+            sheet_name=sheet,
+            title=f"{sheet} — audyt WCAG 2.1 AA",
+            description=f"Plik źródłowy: {r.get('source_rel_path') or r.get('filename', '')}",
+            prefix=resolve_page_prefix(base),
+        ))
+
+    out = _new_output_dir()
+    XLSXReportGenerator().generate_file(pages, str(out / SUMMARY_XLSX))
+    DOCXReportGenerator().generate_file(_combine_analysis_reports(completed), str(out / SUMMARY_DOCX))
+    return out
+
+
+async def _audit_folder(src: Path, files: list[Path]) -> None:
+    """Analizuje pliki MHTML ze wskazanego folderu, potem zapisuje raport zbiorczy."""
     semaphore = asyncio.Semaphore(3)
 
     async def _load_one(path: Path) -> None:
-        filename = path.name
-        if filename in _autoloaded_filenames:
-            return
-        _autoloaded_filenames.add(filename)
+        rel_path = str(path.relative_to(src))
+        analysis_id = str(uuid.uuid4())
+        _store[analysis_id] = {
+            "analysis_id":     analysis_id,
+            "file_id":         None,
+            "filename":        path.name,
+            "source_rel_path": rel_path,
+            "status":          "pending",
+            "progress":        0,
+            "created_at":      time.time(),
+            "preloaded":       True,
+        }
+        _preloaded_analyses.append(analysis_id)
 
         try:
             content = path.read_bytes()
         except OSError as exc:
-            print(f"[autoload] Nie można odczytać {filename}: {exc}")
+            _store[analysis_id].update(status="error", error_detail=f"Nie mozna odczytac: {exc}")
             return
-
         if len(content) == 0 or len(content) > MAX_FILE_SIZE:
-            print(f"[autoload] Pominięto {filename} — pusty lub za duży.")
+            _store[analysis_id].update(status="error", error_detail="Plik pusty lub wiekszy niz 50 MB.")
             return
 
         file_id = str(uuid.uuid4())
-        _store[file_id] = {
-            "file_id":  file_id,
-            "filename": filename,
-            "size":     len(content),
-            "content":  content,
-            "status":   "uploaded",
-        }
-
-        analysis_id = str(uuid.uuid4())
-        _store[analysis_id] = {
-            "analysis_id": analysis_id,
-            "file_id":     file_id,
-            "filename":    filename,
-            "status":      "pending",
-            "progress":    0,
-            "created_at":  time.time(),
-            "preloaded":   True,
-        }
-        _preloaded_analyses.append(analysis_id)
+        _store[file_id] = {"file_id": file_id, "filename": path.name,
+                           "size": len(content), "content": content, "status": "uploaded"}
+        _store[analysis_id]["file_id"] = file_id
 
         async with semaphore:
-            print(f"[autoload] Analizowanie: {filename}")
             await asyncio.to_thread(_run_analysis_sync, file_id, analysis_id)
-            status = _store[analysis_id]["status"]
-            print(f"[autoload] {filename}: {status}")
-            if status == "completed":
-                await asyncio.to_thread(_save_reports_to_disk, analysis_id)
+        _store.pop(file_id, None)  # surowy MHTML nie jest juz potrzebny — zwalniamy pamiec
 
-    await asyncio.gather(*[_load_one(p) for p in mhtml_files])
-    completed = sum(1 for aid in _preloaded_analyses if _store.get(aid, {}).get("status") == "completed")
-    print(f"[autoload] Zakończono. {completed}/{len(mhtml_files)} analiz ukończonych.")
-
-    # Zbiorczy raport MD ze wszystkich ukończonych analiz (raz, bez wyścigu o plik)
-    await asyncio.to_thread(_save_aggregate_md)
-
-
-@app.on_event("startup")
-async def startup_event():
-    asyncio.create_task(_autoload_directory())
+    try:
+        await asyncio.gather(*[_load_one(p) for p in files])
+        out = await asyncio.to_thread(_save_audit_summary, list(_preloaded_analyses))
+        _audit_state["output_dir"] = str(out)
+        print(f"[audyt] Zapisano raport zbiorczy: {out}")
+    except Exception as exc:
+        _audit_state["error"] = getattr(exc, "detail", None) or str(exc)
+        print(f"[audyt] Blad: {_audit_state['error']}")
+    finally:
+        _audit_state["running"] = False
 
 
 # ----------------------------------------------
@@ -526,12 +479,35 @@ async def analyze(file_id: str):
 
 
 # ----------------------------------------------
-# PRELOADED — lista analiz z auto-wczytania
+# AUDYT FOLDERU — start + lista analiz z folderu
 # ----------------------------------------------
+
+@app.post("/api/audit-folder")
+async def audit_folder(payload: dict):
+    """Uruchamia w tle audyt wszystkich plikow MHTML ze wskazanego folderu."""
+    global _audit_task
+    path = payload.get("path") if isinstance(payload, dict) else None
+    if not isinstance(path, str) or not path.strip():
+        raise HTTPException(status_code=400, detail="Pole path musi byc sciezka do folderu.")
+    src = Path(path)
+    if not src.is_dir():
+        raise HTTPException(status_code=400, detail=f"Folder nie istnieje: {path}")
+    if _audit_state["running"]:
+        raise HTTPException(status_code=409, detail="Audyt juz trwa. Poczekaj na jego zakonczenie.")
+
+    files = _find_mhtml_files(src)
+    if not files:
+        raise HTTPException(status_code=400, detail="W folderze nie ma plikow .mhtml ani .mht.")
+
+    _preloaded_analyses.clear()
+    _audit_state.update(running=True, output_dir=None, error=None)
+    _audit_task = asyncio.create_task(_audit_folder(src, files))
+    return {"files": len(files)}
+
 
 @app.get("/api/preloaded")
 async def get_preloaded():
-    """Zwraca listę analiz wczytanych automatycznie przy starcie z LOCAL_FILES_DIR."""
+    """Zwraca analizy biezacego audytu folderu i jego stan (running / output_dir / error)."""
     result = []
     for analysis_id in _preloaded_analyses:
         r = _store.get(analysis_id)
@@ -546,7 +522,7 @@ async def get_preloaded():
             "summary":       r.get("summary"),
             "error_detail":  r.get("error_detail"),
         })
-    return {"preloaded": result, "total": len(result)}
+    return {"preloaded": result, "total": len(result), **_audit_state}
 
 
 # ----------------------------------------------
@@ -585,6 +561,11 @@ async def combine_reports(payload: dict):
     if not isinstance(analysis_ids, list):
         raise HTTPException(status_code=400, detail="Pole analysis_ids musi byc lista.")
     analysis_ids = [str(item) for item in analysis_ids if item]
+    if len(analysis_ids) > MAX_BATCH_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Mozna polaczyc maksymalnie {MAX_BATCH_FILES} raportow."
+        )
     return _combine_analysis_reports(analysis_ids)
 
 

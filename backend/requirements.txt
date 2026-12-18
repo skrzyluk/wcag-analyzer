@@ -11,3 +11,5 @@ httpx
 reportlab
 openpyxl
 python-docx
+pywebview
+pyinstaller

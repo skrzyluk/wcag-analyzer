@@ -20,7 +20,7 @@
     role="alert"
     aria-live="assertive"
   >
-    ⚠️ Backend niedostępny — uruchom <code>start.bat</code> lub sprawdź port 8000.
+    Serwer analizy nie odpowiada. Zamknij i uruchom aplikację ponownie.
     <button class="backend-banner__retry" @click="checkBackend">Spróbuj ponownie</button>
   </div>
 
@@ -66,7 +66,7 @@
                 :class="{ 'app-nav__link--active': route.name === 'home' }"
                 :aria-current="route.name === 'home' ? 'page' : undefined"
               >
-                Strona główna
+                Audyt
               </router-link>
             </li>
             <li>
@@ -76,20 +76,11 @@
                 :class="{ 'app-nav__link--active': route.name === 'analysis' }"
                 :aria-current="route.name === 'analysis' ? 'page' : undefined"
               >
-                Analiza
+                Raport
               </router-link>
             </li>
           </ul>
         </nav>
-
-        <!-- CTA Button — widoczny na większych ekranach -->
-        <router-link
-          to="/analysis"
-          class="app-header__cta"
-          :aria-current="route.name === 'analysis' ? 'page' : undefined"
-        >
-          Nowa Analiza
-        </router-link>
 
       </div>
     </header>
@@ -108,24 +99,6 @@
       </router-view>
     </main>
 
-    <!-- ====================================================
-         STOPKA GLOBALNA
-    ==================================================== -->
-    <footer class="app-footer" role="contentinfo">
-      <div class="app-footer__inner">
-        <p class="app-footer__copy">
-          &copy; 2026 WCAG 2.1 AA Analyzer.
-          Narzędzie open-source do lokalnej analizy dostępności.
-        </p>
-        <nav class="app-footer__nav" aria-label="Linki w stopce">
-          <ul role="list">
-            <li><router-link to="/">Strona główna</router-link></li>
-            <li><router-link to="/analysis">Analiza</router-link></li>
-          </ul>
-        </nav>
-      </div>
-    </footer>
-
   </div>
 </template>
 
@@ -143,7 +116,7 @@ const backendOffline = ref(false)
 
 const checkBackend = async () => {
   try {
-    const res = await fetch('http://localhost:8000/api/health', { signal: AbortSignal.timeout(3000) })
+    const res = await fetch('/api/health', { signal: AbortSignal.timeout(3000) })
     backendOffline.value = !res.ok
     if (res.ok) {
       console.log('[App] Backend: OK')
@@ -314,48 +287,6 @@ main:focus { outline: none; }
 }
 
 /* ============================================================
-   CTA BUTTON w headerze
-============================================================ */
-
-.app-header__cta {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--spacing-xs) var(--spacing-lg);
-  margin-left: auto;
-  flex-shrink: 0;
-
-  background-color: var(--color-text-inverse);
-  color: var(--color-primary);
-  border: 2px solid var(--color-text-inverse);
-  border-radius: var(--radius-md);
-
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  text-decoration: none;
-  white-space: nowrap;
-
-  transition:
-    background-color var(--transition-fast),
-    color            var(--transition-fast);
-}
-
-.app-header__cta:hover {
-  background-color: transparent;
-  color: var(--color-text-inverse);
-}
-
-.app-header__cta:focus-visible {
-  outline: 3px solid var(--color-text-inverse);
-  outline-offset: 3px;
-}
-
-/* Ukryj CTA gdy jesteśmy już na /analysis */
-.app-header__cta[aria-current="page"] {
-  opacity: 0.6;
-  pointer-events: none;
-}
-
-/* ============================================================
    ANIMACJA ZMIANY STRONY
    prefers-reduced-motion: brak animacji
 ============================================================ */
@@ -378,64 +309,10 @@ main:focus { outline: none; }
 }
 
 /* ============================================================
-   STOPKA
-============================================================ */
-
-.app-footer {
-  background-color: var(--color-background-alt);
-  border-top: 1px solid var(--color-border-light);
-  padding: var(--spacing-lg) 0;
-}
-
-.app-footer__inner {
-  max-width: var(--layout-max-width);
-  margin: 0 auto;
-  padding: 0 var(--spacing-lg);
-
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-md);
-  flex-wrap: wrap;
-}
-
-.app-footer__copy {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
-/* Linki w stopce */
-.app-footer__nav ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  gap: var(--spacing-md);
-}
-
-.app-footer__nav a {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.app-footer__nav a:hover {
-  color: var(--color-primary);
-}
-
-.app-footer__nav a:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: var(--focus-outline-offset);
-  border-radius: 2px;
-}
-
-/* ============================================================
    RESPONSYWNOŚĆ
 ============================================================ */
 
-/* Mobile: ukryj tekst logo i CTA */
+/* Mobile */
 @media (max-width: 639px) {
   .app-header__inner {
     padding: 0 var(--spacing-md);
@@ -446,19 +323,9 @@ main:focus { outline: none; }
     font-size: var(--font-size-base);
   }
 
-  .app-header__cta {
-    display: none; /* Menu główne wystarczy */
-  }
-
   .app-nav__link {
     padding: var(--spacing-xs) var(--spacing-sm);
     font-size: var(--font-size-xs);
-  }
-
-  .app-footer__inner {
-    flex-direction: column;
-    text-align: center;
-    gap: var(--spacing-sm);
   }
 }
 

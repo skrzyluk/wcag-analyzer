@@ -60,8 +60,12 @@ export const useAnalysisStore = defineStore('analysis', () => {
   /** Czy backend jest dostępny (z health check) */
   const backendAvailable = ref(null)  // null = nieznany, true/false
 
-  /** Lista analiz auto-wczytanych przy starcie backendu z katalogu lokalnego */
+  /** Lista analiz bieżącego audytu folderu */
   const preloadedAnalyses = ref([])
+
+  /** Wynik audytu folderu: ścieżka folderu na Pulpicie lub komunikat błędu */
+  const auditOutputDir = ref(null)
+  const auditError     = ref(null)
 
   /** Czy trwa polling preloaded (oczekiwanie na pending analizy) */
   const isPollingPreloaded = ref(false)
@@ -542,8 +546,10 @@ export const useAnalysisStore = defineStore('analysis', () => {
 
     const fetchAndUpdate = async () => {
       try {
-        const { preloaded } = await analysisService.getPreloaded()
+        const { preloaded, running, output_dir, error: auditErr } = await analysisService.getPreloaded()
         preloadedAnalyses.value = preloaded
+        auditOutputDir.value    = output_dir ?? null
+        auditError.value        = auditErr ?? null
 
         for (const entry of preloaded) {
           if (entry.status === 'completed' && !reportCache.value.has(entry.analysis_id)) {
@@ -556,7 +562,8 @@ export const useAnalysisStore = defineStore('analysis', () => {
           }
         }
 
-        return preloaded.some(e => e.status === 'pending')
+        // running: pliki przeanalizowane, ale raport zbiorczy jeszcze się zapisuje
+        return running || preloaded.some(e => e.status === 'pending')
       } catch {
         return false  // backend niedostępny — zatrzymaj polling
       }
@@ -571,6 +578,18 @@ export const useAnalysisStore = defineStore('analysis', () => {
     }
 
     isPollingPreloaded.value = false
+  }
+
+  /**
+   * Uruchom audyt folderu i śledź postęp. Rzuca ApiError (np. pusty folder, audyt już trwa).
+   * @param {string} path
+   */
+  const auditFolder = async (path) => {
+    auditOutputDir.value = null
+    auditError.value     = null
+    const { files } = await analysisService.auditFolder(path)
+    loadPreloaded()  // fire-and-forget polling
+    return files
   }
 
   /** Ustaw analizę jako bieżącą (bez API) */
@@ -651,6 +670,8 @@ export const useAnalysisStore = defineStore('analysis', () => {
     backendAvailable:  readonly(backendAvailable),
     preloadedAnalyses: readonly(preloadedAnalyses),
     isPollingPreloaded: readonly(isPollingPreloaded),
+    auditOutputDir:    readonly(auditOutputDir),
+    auditError:        readonly(auditError),
 
     // Getters
     analysisCount,
@@ -674,6 +695,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
     deleteReport,
     checkBackend,
     loadPreloaded,
+    auditFolder,
     setCurrentAnalysis,
     clearError,
     reset,

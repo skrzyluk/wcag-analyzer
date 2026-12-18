@@ -17,7 +17,6 @@
     <header class="report-header">
       <div class="report-header__meta">
         <h1 class="report-header__title">
-          <span class="report-header__icon" aria-hidden="true">📄</span>
           {{ report.filename }}
         </h1>
         <div class="report-header__details">
@@ -44,7 +43,7 @@
         :aria-valuenow="report.summary.compliance_percentage"
         aria-valuemin="0"
         aria-valuemax="100"
-        :aria-label="`Zgodnosc z WCAG: ${report.summary.compliance_percentage}%`"
+        :aria-label="`Zgodność z WCAG: ${report.summary.compliance_percentage}%`"
       >
         <div class="compliance-bar__track">
           <div
@@ -96,12 +95,11 @@
         @click="setTab(tab.id)"
         @keydown="handleTabKeydown($event, index)"
       >
-        <span class="report-tab__icon" aria-hidden="true">{{ tab.icon }}</span>
         <span class="report-tab__label">{{ tab.label }}</span>
         <span
           v-if="tab.count !== undefined"
           class="report-tab__badge"
-          :aria-label="`${tab.count} elementow`"
+          :aria-label="`${tab.count} elementów`"
         >
           {{ tab.count }}
         </span>
@@ -119,21 +117,17 @@
       tabindex="0"
       class="report-panel"
     >
-      <h2 id="summary-heading" class="sr-only">Podsumowanie zgodnosci</h2>
+      <h2 id="summary-heading" class="sr-only">Podsumowanie zgodności</h2>
 
       <!-- Karty statystyk -->
       <div class="stats-grid" aria-label="Statystyki analizy">
 
         <!-- Compliance -->
         <div class="stat-card stat-card--compliance">
-          <div
-            class="stat-card__value"
-            :style="{ color: complianceColor }"
-            aria-label="`Zgodnosc: ${report.summary.compliance_percentage} procent`"
-          >
+          <div class="stat-card__value" :style="{ color: complianceColor }">
             {{ report.summary.compliance_percentage }}<span class="stat-card__unit" aria-hidden="true">%</span>
           </div>
-          <div class="stat-card__label">Zgodnosc z WCAG AA</div>
+          <div class="stat-card__label">Zgodność z WCAG AA</div>
           <div class="stat-card__sub" :style="{ color: complianceColor }">
             {{ complianceLevel }}
           </div>
@@ -144,7 +138,7 @@
           <div class="stat-card__value stat-card__value--critical">
             {{ report.summary.critical_errors }}
           </div>
-          <div class="stat-card__label">Bledy krytyczne</div>
+          <div class="stat-card__label">Błędy krytyczne</div>
           <div class="stat-card__sub">Poziom A — wymagane</div>
         </div>
 
@@ -153,7 +147,7 @@
           <div class="stat-card__value stat-card__value--major">
             {{ report.summary.major_errors }}
           </div>
-          <div class="stat-card__label">Bledy glowne</div>
+          <div class="stat-card__label">Błędy poważne</div>
           <div class="stat-card__sub">Poziom AA — wymagane</div>
         </div>
 
@@ -162,7 +156,7 @@
           <div class="stat-card__value stat-card__value--minor">
             {{ report.summary.minor_warnings ?? report.summary.minor_errors ?? 0 }}
           </div>
-          <div class="stat-card__label">Ostrzezenia</div>
+          <div class="stat-card__label">Ostrzeżenia</div>
           <div class="stat-card__sub">Poziom AAA — zalecane</div>
         </div>
 
@@ -171,17 +165,8 @@
           <div class="stat-card__value stat-card__value--passed">
             {{ report.summary.passed_checks ?? passedChecks }}
           </div>
-          <div class="stat-card__label">Kryteria spelnione</div>
+          <div class="stat-card__label">Kryteria spełnione</div>
           <div class="stat-card__sub">z {{ report.summary.total_checks ?? totalChecks }} sprawdzanych</div>
-        </div>
-
-        <!-- Ogolna ocena -->
-        <div class="stat-card stat-card--grade">
-          <div class="stat-card__value" :style="{ color: complianceColor }">
-            {{ complianceGrade }}
-          </div>
-          <div class="stat-card__label">Ocena WCAG</div>
-          <div class="stat-card__sub">{{ complianceDescription }}</div>
         </div>
       </div>
 
@@ -198,20 +183,7 @@
               <span class="pillar-card__num" aria-hidden="true">{{ pillar.num }}</span>
               <h4 class="pillar-card__name">{{ pillar.name }}</h4>
             </div>
-            <div
-              class="pillar-card__bar"
-              role="meter"
-              :aria-valuenow="pillar.score"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              :aria-label="`${pillar.name}: ${pillar.score}%`"
-            >
-              <div
-                class="pillar-card__fill"
-                :style="{ width: pillar.score + '%', backgroundColor: getPillarColor(pillar.score) }"
-              />
-            </div>
-            <span class="pillar-card__score">{{ pillar.score }}%</span>
+            <span class="pillar-card__score">{{ problemsLabel(pillar.count) }}</span>
           </div>
         </div>
       </section>
@@ -235,7 +207,7 @@
         </h2>
 
         <!-- Filtry severity -->
-        <div class="filters" role="group" aria-label="Filtruj problemy wg severity">
+        <div class="filters" role="group" aria-label="Filtruj problemy według wagi">
           <button
             v-for="filter in severityFilters"
             :key="filter.value"
@@ -263,8 +235,8 @@
         <span class="no-issues__icon" aria-hidden="true">✅</span>
         <p class="no-issues__text">
           {{ activeSeverityFilter === 'all'
-            ? 'Brak problemow — strona spelnia kryterium WCAG AA!'
-            : `Brak problemow o severity: ${activeSeverityFilter}` }}
+            ? 'Nie wykryto problemów — sprawdzane kryteria WCAG 2.1 AA są spełnione.'
+            : 'Brak problemów w wybranej kategorii.' }}
         </p>
       </div>
 
@@ -272,7 +244,7 @@
       <ol
         v-else
         class="issues-list"
-        :aria-label="`Lista ${filteredIssues.length} problemow dostepnosci`"
+        :aria-label="`Lista problemów dostępności: ${filteredIssues.length}`"
       >
         <li v-for="(issue, index) in filteredIssues" :key="issue.id">
           <IssueCard
@@ -295,18 +267,18 @@
       tabindex="0"
       class="report-panel"
     >
-      <h2 id="stats-heading" class="sr-only">Szczegolowe statystyki</h2>
+      <h2 id="stats-heading" class="sr-only">Szczegółowe statystyki</h2>
 
       <!-- Rozklad wedlug kryterium WCAG -->
       <section class="stat-section" aria-labelledby="criteria-heading">
         <h3 id="criteria-heading" class="section-subheading">Top problemy wg kryterium</h3>
         <table class="criteria-table">
-          <caption class="sr-only">Tabela problemow WCAG posortowanych wg liczby wystapien</caption>
+          <caption class="sr-only">Problemy WCAG posortowane według liczby wystąpień</caption>
           <thead>
             <tr>
               <th scope="col">Kryterium WCAG</th>
-              <th scope="col">Severity</th>
-              <th scope="col" class="text-right">Wystapienia</th>
+              <th scope="col">Waga</th>
+              <th scope="col" class="text-right">Wystąpienia</th>
             </tr>
           </thead>
           <tbody>
@@ -317,7 +289,7 @@
               <td>{{ row.criterion }}</td>
               <td>
                 <span :class="['severity-badge', `severity-badge--${row.severity}`]">
-                  {{ row.severity }}
+                  {{ severityLabel(row.severity) }}
                 </span>
               </td>
               <td class="text-right">{{ row.count }}</td>
@@ -329,7 +301,7 @@
       <!-- Rozklad wedlug typu elementu HTML -->
       <section class="stat-section" aria-labelledby="elements-heading">
         <h3 id="elements-heading" class="section-subheading">Problematyczne elementy HTML</h3>
-        <ul class="element-stats" aria-label="Lista elementow HTML z problemami">
+        <ul class="element-stats" aria-label="Elementy HTML z problemami">
           <li
             v-for="el in elementStats"
             :key="el.tag"
@@ -342,7 +314,7 @@
               :aria-valuenow="el.count"
               :aria-valuemax="maxElementCount"
               aria-valuemin="0"
-              :aria-label="`${el.tag}: ${el.count} problemow`"
+              :aria-label="`${el.tag}: ${problemsLabel(el.count)}`"
             >
               <div
                 class="element-stat__fill"
@@ -366,7 +338,6 @@
             :aria-label="`Eksportuj raport jako ${fmt.label}`"
             @click="$emit('export', { analysisId: report.analysis_id, format: fmt.value })"
           >
-            <span aria-hidden="true">{{ fmt.icon }}</span>
             {{ fmt.label }}
           </button>
         </div>
@@ -396,9 +367,9 @@ const emit = defineEmits(["export", "close", "compare"])
 const activeTab = ref("summary")
 
 const tabs = computed(() => [
-  { id: "summary",    label: "Podsumowanie", icon: "📊", count: undefined },
-  { id: "details",   label: "Problemy",     icon: "🔍", count: totalIssues.value },
-  { id: "statistics",label: "Statystyki",   icon: "📈", count: undefined },
+  { id: "summary",    label: "Podsumowanie", count: undefined },
+  { id: "details",    label: "Problemy",     count: totalIssues.value },
+  { id: "statistics", label: "Statystyki",   count: undefined },
 ])
 
 /** Zmiana taba — kliknieciem lub Enter/Space */
@@ -453,42 +424,32 @@ const complianceColor = computed(() => {
 /** Slowny opis poziomu zgodnosci */
 const complianceLevel = computed(() => {
   const pct = props.report.summary.compliance_percentage
-  if (pct >= 90) return "Doskonala zgodnosc"
-  if (pct >= 80) return "Dobra zgodnosc"
-  if (pct >= 60) return "Czesciowa zgodnosc"
-  if (pct >= 40) return "Niska zgodnosc"
-  return "Krytyczna niezgodnosc"
+  if (pct >= 90) return "Wysoka zgodność"
+  if (pct >= 80) return "Dobra zgodność"
+  if (pct >= 60) return "Częściowa zgodność"
+  if (pct >= 40) return "Niska zgodność"
+  return "Krytyczna niezgodność"
 })
 
-/** Ocena literowa */
-const complianceGrade = computed(() => {
-  const pct = props.report.summary.compliance_percentage
-  if (pct >= 90) return "A"
-  if (pct >= 80) return "B"
-  if (pct >= 70) return "C"
-  if (pct >= 60) return "D"
-  return "F"
-})
+const SEVERITY_LABELS = { critical: "Krytyczny", major: "Poważny", minor: "Drobny", warning: "Ostrzeżenie" }
+const severityLabel = (severity) => SEVERITY_LABELS[severity] ?? severity
 
-const complianceDescription = computed(() => {
-  const grade = complianceGrade.value
-  return {
-    A: "Wysoki standard dostepnosci",
-    B: "Dobry poziom dostepnosci",
-    C: "Wymaga poprawy",
-    D: "Poważne braki",
-    F: "Niezgodnosc z WCAG AA",
-  }[grade]
-})
+/** Polska odmiana: 1 problem, 2–4 problemy, 5+ problemów (też 12–14) */
+const problemsLabel = (n) => {
+  const mod10 = n % 10, mod100 = n % 100
+  if (n === 1) return "1 problem"
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} problemy`
+  return `${n} problemów`
+}
 
 // ── Status ────────────────────────────────────────────────────────────────
 
 const statusLabel = computed(() => ({
-  done:       "Zakonczona",
+  done:       "Zakończona",
   processing: "W trakcie",
   pending:    "Oczekuje",
-  error:      "Blad",
-}[props.report.status] ?? "Zakonczona"))
+  error:      "Błąd",
+}[props.report.status] ?? "Zakończona"))
 
 // ── Statystyki — computed ─────────────────────────────────────────────────
 
@@ -501,30 +462,21 @@ const passedChecks = computed(() => {
 
 const totalChecks = computed(() => props.report.summary.total_checks ?? 50)
 
-/** Filary WCAG z przyblizonym score (bez danych z backendu — estymacja) */
+/** Filary WCAG — liczba problemów w każdym filarze */
 const wcagPillars = computed(() => {
   const issues = props.report.issues ?? []
   const pillarMap = {
-    "1.": { id: "perceivable",    name: "Postrzegalnosc", num: "1", count: 0 },
-    "2.": { id: "operable",      name: "Funkcjonalnosc", num: "2", count: 0 },
-    "3.": { id: "understandable",name: "Zrozumialosc",   num: "3", count: 0 },
-    "4.": { id: "robust",        name: "Solidnosc",      num: "4", count: 0 },
+    "1.": { id: "perceivable",    name: "Postrzegalność",  num: "1", count: 0 },
+    "2.": { id: "operable",       name: "Funkcjonalność",  num: "2", count: 0 },
+    "3.": { id: "understandable", name: "Zrozumiałość",    num: "3", count: 0 },
+    "4.": { id: "robust",         name: "Solidność",       num: "4", count: 0 },
   }
   issues.forEach(issue => {
     const prefix = (issue.wcag_criterion || "").substring(0, 2)
     if (pillarMap[prefix]) pillarMap[prefix].count++
   })
-  return Object.values(pillarMap).map(p => ({
-    ...p,
-    score: Math.max(0, Math.round(100 - (p.count / Math.max(totalIssues.value, 1)) * 100 * 0.7))
-  }))
+  return Object.values(pillarMap)
 })
-
-const getPillarColor = (score) => {
-  if (score >= 80) return "var(--color-success)"
-  if (score >= 60) return "var(--color-warning)"
-  return "var(--color-error)"
-}
 
 // ── Filtry Details ────────────────────────────────────────────────────────
 
@@ -543,7 +495,7 @@ const issuesBySeverity = computed(() => {
 const severityFilters = computed(() => [
   { value: "all",      label: "Wszystkie",  count: issuesBySeverity.value.all },
   { value: "critical", label: "Krytyczne",  count: issuesBySeverity.value.critical },
-  { value: "major",    label: "Glowne",     count: issuesBySeverity.value.major },
+  { value: "major",    label: "Poważne",     count: issuesBySeverity.value.major },
   { value: "minor",    label: "Drobne",     count: issuesBySeverity.value.minor },
 ])
 
@@ -592,9 +544,9 @@ const maxElementCount = computed(() =>
 // ── Export formats ────────────────────────────────────────────────────────
 
 const exportFormats = [
-  { value: "pdf",  label: "PDF",  icon: "📄" },
-  { value: "html", label: "HTML", icon: "🌐" },
-  { value: "json", label: "JSON", icon: "📋" },
+  { value: "pdf",  label: "PDF" },
+  { value: "html", label: "HTML" },
+  { value: "json", label: "JSON" },
 ]
 
 // ── Helpers ───────────────────────────────────────────────────────────────

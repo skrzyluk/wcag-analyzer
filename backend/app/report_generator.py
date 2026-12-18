@@ -13,6 +13,7 @@ Formaty:
 
 import io
 import os
+import html as _html
 import datetime
 from typing import Any
 
@@ -151,6 +152,17 @@ def _severity_label_pl(severity: str) -> str:
 
 def _severity_color_html(severity: str) -> str:
     return {"critical": "#c0392b", "major": "#e67e22", "minor": "#2980b9"}.get(severity, "#555")
+
+
+def _pdf_escape(text) -> str:
+    """Escapuje znaki specjalne mini-parsera XML ReportLab (Paragraph).
+
+    Opisy i rekomendacje zawieraja fragmenty HTML (np. <button>, <input>),
+    ktore ReportLab interpretuje jako tagi i zglasza blad. Escapujemy je,
+    zanim doklejone zostana nasze wlasne, celowe tagi (<b>, <br/>).
+    """
+    s = "" if text is None else str(text)
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 # ── HTML REPORT ───────────────────────────────────────────────────────────────
@@ -305,7 +317,7 @@ li { margin-bottom: .4rem; }
 
 def generate_html_report(data: dict) -> bytes:
     """Generuje Deklarację dostępności w formacie HTML. Zwraca bajty UTF-8."""
-    filename      = data.get("filename", "—")
+    filename      = _html.escape(data.get("filename", "—"))
     analysis_date = data.get("analysis_date", "")
     summary       = data.get("summary", {})
     issues        = data.get("issues", [])
@@ -356,21 +368,19 @@ def generate_html_report(data: dict) -> bytes:
             return ""
         rows = []
         for iss in issue_list:
-            criterion = iss.get("wcag_criterion", "—")
+            criterion = _html.escape(iss.get("wcag_criterion", "—"))
             severity  = iss.get("severity", "")
-            desc      = iss.get("description", "—")
-            rec       = iss.get("recommendation", "—")
+            desc      = _html.escape(iss.get("description", "—"))
+            rec       = _html.escape(iss.get("recommendation", "—"))
             source    = iss.get("source_file")
             if source:
-                import html as htmlmod
-                desc = f"<strong>Plik:</strong> {htmlmod.escape(source)}<br>{desc}"
+                desc = f"<strong>Plik:</strong> {_html.escape(source)}<br>{desc}"
             elements  = iss.get("affected_elements", [])
             elems_html = ""
             for el in elements[:3]:
                 snippet = el.get("html_snippet", el.get("html", ""))
                 if snippet:
-                    import html as htmlmod
-                    elems_html += f'<code class="html-snippet">{htmlmod.escape(snippet)}</code>'
+                    elems_html += f'<code class="html-snippet">{_html.escape(snippet)}</code>'
             badge_cls = f"badge-{severity}" if severity in ("critical", "major", "minor") else "badge-minor"
             rows.append(
                 f"<tr>"
@@ -795,7 +805,7 @@ def generate_pdf_report(data: dict) -> bytes:
     body("Podmiot zobowiazuje sie zapewnic dostepnosc swojej <b>strony internetowej</b> "
          "zgodnie z ustawa z dnia 4 kwietnia 2019 r. o dostepnosci cyfrowej stron "
          "internetowych i aplikacji mobilnych podmiotow publicznych.")
-    body(f"Deklaracja dostepnosci dotyczy strony: <b>{filename}</b>")
+    body(f"Deklaracja dostepnosci dotyczy strony: <b>{_pdf_escape(filename)}</b>")
     bullet([
         "Data publikacji strony internetowej: [UZUPELNIJ]",
         f"Data ostatniej istotnej aktualizacji: {date_pl} (data analizy WCAG)",
@@ -832,15 +842,15 @@ def generate_pdf_report(data: dict) -> bytes:
             ]]
             for iss in all_noncompliant:
                 sev = iss.get("severity", "")
-                desc = iss.get("description", "-")
+                desc = _pdf_escape(iss.get("description", "-"))
                 if iss.get("source_file"):
-                    desc = f"<b>Plik:</b> {iss.get('source_file')}<br/>{desc}"
+                    desc = f"<b>Plik:</b> {_pdf_escape(iss.get('source_file'))}<br/>{desc}"
                 issue_rows.append([
-                    Paragraph(iss.get("wcag_criterion", "-"), small_s),
+                    Paragraph(_pdf_escape(iss.get("wcag_criterion", "-")), small_s),
                     Paragraph(f"<b>{_severity_label(sev)}</b>",
                               SEV_STYLES.get(sev, small_s)),
                     Paragraph(desc, small_s),
-                    Paragraph(iss.get("recommendation", "-"), small_s),
+                    Paragraph(_pdf_escape(iss.get("recommendation", "-")), small_s),
                 ])
 
             issues_t = Table(issue_rows, colWidths=[4*cm, 2*cm, 6*cm, 5*cm], repeatRows=1)
@@ -863,8 +873,9 @@ def generate_pdf_report(data: dict) -> bytes:
             subsection("Pozostale uchybienia")
             body("Elementy wymagajace poprawy, ktore nie blokuja korzystania ze strony:")
             for iss in minor_issues:
-                source = f" [{iss.get('source_file')}]" if iss.get("source_file") else ""
-                body(f"&#8226; <b>{iss.get('wcag_criterion', '-')}</b>{source}: {iss.get('description', '-')}")
+                source = f" [{_pdf_escape(iss.get('source_file'))}]" if iss.get("source_file") else ""
+                body(f"&#8226; <b>{_pdf_escape(iss.get('wcag_criterion', '-'))}</b>{source}: "
+                     f"{_pdf_escape(iss.get('description', '-'))}")
 
     # ── ④ Przygotowanie deklaracji ──
     section("Przygotowanie deklaracji dostepnosci")
@@ -909,7 +920,7 @@ def generate_pdf_report(data: dict) -> bytes:
     story.append(HRFlowable(width="100%", thickness=0.5, color=C_BORDER))
     story.append(Spacer(1, 6))
     story.append(Paragraph(
-        f"Raport wygenerowany przez WCAG 2.1 AA Analyzer | {date_pl} | Plik: {filename}",
+        f"Raport wygenerowany przez WCAG 2.1 AA Analyzer | {date_pl} | Plik: {_pdf_escape(filename)}",
         footer_s
     ))
     story.append(Paragraph(

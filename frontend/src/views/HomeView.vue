@@ -1,59 +1,141 @@
 <template>
   <!--
-    HomeView.vue — Strona główna WCAG 2.1 AA Analyzer
-    WCAG 2.1 AA:
-      ✅ 1.3.1  — Semantyczne sekcje z aria-labelledby
-      ✅ 1.4.3  — Kontrast tekstu >= 4.5:1 (tokeny CSS)
-      ✅ 2.1.1  — Dostępność z klawiatury (natywne elementy)
-      ✅ 2.4.1  — Skip link (w App.vue / layout)
-      ✅ 2.4.6  — Nagłówki opisowe i informatywne
-      ✅ 4.1.2  — role="status" dla komunikatów stanu
+    HomeView.vue — ekran roboczy: audyt folderu MHTML + analiza pojedynczych plików.
+    WCAG 2.1 AA: 1.3.1 (tabela z nagłówkami, sekcje z aria-labelledby), 2.4.6 (opisowe
+    nagłówki), 4.1.3 (komunikaty stanu w role=status / role=alert), 1.4.1 (status
+    w tekście, nie tylko kolorem).
   -->
-  <main class="home-view" id="home-main">
+  <div class="home-view">
 
-    <!-- ====================================================
-         HERO SECTION
-    ==================================================== -->
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="hero__content">
-        <!-- Logo / Ikona -->
-        <div class="hero__icon" aria-hidden="true">
-          <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" focusable="false">
-            <rect width="64" height="64" rx="16" fill="var(--color-primary)"/>
-            <path d="M16 32h32M32 16v32" stroke="white" stroke-width="4" stroke-linecap="round"/>
-            <circle cx="32" cy="32" r="10" stroke="white" stroke-width="3" fill="none"/>
-          </svg>
+    <header class="page-header">
+      <h1 class="page-header__title">Audyt dostępności WCAG 2.1 AA</h1>
+      <p class="page-header__lead">
+        Analiza stron zapisanych jako MHTML. Pliki są przetwarzane lokalnie i nie opuszczają komputera.
+      </p>
+    </header>
+
+    <!-- ================= AUDYT FOLDERU ================= -->
+    <section v-if="isDesktop" class="panel" aria-labelledby="audit-title">
+      <div class="panel__head">
+        <div>
+          <h2 id="audit-title" class="panel__title">Audyt folderu</h2>
+          <p class="panel__desc">
+            Wszystkie pliki .mhtml i .mht z wybranego folderu i podfolderów. Wynik — jeden plik XLSX
+            i jeden DOCX — trafi na Pulpit do folderu „Wynik audytu [data]”.
+          </p>
         </div>
+        <Button size="lg" :loading="isAuditRunning" @click="handleChooseFolder">
+          Wybierz folder…
+        </Button>
+      </div>
 
-        <h1 id="hero-title" class="hero__title">WCAG 2.1 AA Analyzer</h1>
-
-        <p class="hero__subtitle">
-          Automatyczna analiza dostępności stron internetowych.<br>
-          Lokalnie, offline, bez kosztów subskrypcji.
-        </p>
-
-        <!-- CTA Badge -->
-        <div class="hero__badges" role="list" aria-label="Cechy aplikacji">
-          <span class="hero__badge" role="listitem">🔒 Offline-first</span>
-          <span class="hero__badge" role="listitem">🆓 Open-source</span>
-          <span class="hero__badge" role="listitem">🇵🇱 Po polsku</span>
-          <span class="hero__badge" role="listitem">⚡ < 30 sekund</span>
+      <div v-if="auditOutputDir" class="notice notice--success" role="status">
+        <div class="notice__body">
+          <strong>Audyt zakończony.</strong>
+          Wyniki zapisano w: <span class="notice__path">{{ auditOutputDir }}</span>
+        </div>
+        <Button variant="secondary" size="sm" @click="openOutputDir">Otwórz folder</Button>
+      </div>
+      <div v-if="auditError" class="notice notice--error" role="alert">
+        <div class="notice__body">
+          <strong>Nie udało się zapisać wyniku audytu.</strong> {{ auditError }}
         </div>
       </div>
+      <div v-if="folderError" class="notice notice--error" role="alert">
+        <div class="notice__body">{{ folderError }}</div>
+      </div>
+
+      <template v-if="entries.length">
+        <div class="progress" role="status" aria-live="polite">
+          <div class="progress__text">
+            <span v-if="isAuditRunning && doneCount < entries.length">
+              Analiza plików: {{ doneCount }} z {{ entries.length }}
+            </span>
+            <span v-else-if="isAuditRunning">Zapisywanie raportu zbiorczego…</span>
+            <span v-else>Przeanalizowano {{ doneCount }} z {{ entries.length }} plików</span>
+          </div>
+          <progress class="progress__bar" :value="doneCount" :max="entries.length" aria-hidden="true" />
+        </div>
+
+        <dl class="stats" aria-label="Podsumowanie audytu">
+          <div class="stats__item">
+            <dt>Pliki</dt>
+            <dd>{{ completed.length }}<span v-if="failedCount" class="stats__note"> (+{{ failedCount }} z błędem)</span></dd>
+          </div>
+          <div class="stats__item">
+            <dt>Średnia zgodność</dt>
+            <dd>{{ averageCompliance }}</dd>
+          </div>
+          <div class="stats__item">
+            <dt>Błędy krytyczne</dt>
+            <dd :class="{ 'stats__value--bad': totals.critical > 0 }">{{ totals.critical }}</dd>
+          </div>
+          <div class="stats__item">
+            <dt>Błędy poważne</dt>
+            <dd :class="{ 'stats__value--warn': totals.major > 0 }">{{ totals.major }}</dd>
+          </div>
+        </dl>
+
+        <div class="table-wrap">
+          <table class="results">
+            <caption class="sr-only">Wyniki analizy plików z wybranego folderu</caption>
+            <thead>
+              <tr>
+                <th scope="col">Plik</th>
+                <th scope="col" class="num">Zgodność</th>
+                <th scope="col" class="num">Krytyczne</th>
+                <th scope="col" class="num">Poważne</th>
+                <th scope="col" class="num">Drobne</th>
+                <th scope="col">Status</th>
+                <th scope="col"><span class="sr-only">Akcje</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="entry in entries" :key="entry.analysis_id">
+                <th scope="row" class="results__file" :title="entry.filename">{{ entry.filename }}</th>
+                <template v-if="entry.status === 'completed' && entry.summary">
+                  <td class="num">{{ entry.summary.compliance_percentage }}%</td>
+                  <td class="num" :class="{ 'cell--bad': entry.summary.critical_errors }">{{ entry.summary.critical_errors }}</td>
+                  <td class="num" :class="{ 'cell--warn': entry.summary.major_errors }">{{ entry.summary.major_errors }}</td>
+                  <td class="num">{{ entry.summary.minor_errors }}</td>
+                  <td><span class="status status--ok">Gotowe</span></td>
+                  <td class="results__action">
+                    <router-link
+                      :to="{ name: 'analysis' }"
+                      class="results__link"
+                      @click="goToReport(entry.analysis_id)"
+                    >
+                      Raport<span class="sr-only">: {{ entry.filename }}</span>
+                    </router-link>
+                  </td>
+                </template>
+                <template v-else>
+                  <td class="num" colspan="4" aria-hidden="true">—</td>
+                  <td>
+                    <span v-if="entry.status === 'error'" class="status status--error" :title="entry.error_detail">
+                      Błąd{{ entry.error_detail ? `: ${entry.error_detail}` : '' }}
+                    </span>
+                    <span v-else class="status status--pending">W toku…</span>
+                  </td>
+                  <td />
+                </template>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
     </section>
 
-    <!-- ====================================================
-         UPLOADER SECTION
-    ==================================================== -->
-    <section class="uploader-section" aria-labelledby="uploader-title">
-      <h2 id="uploader-title" class="section-title">Zacznij Analizę</h2>
-      <p class="section-subtitle">
-        Przeciągnij jeden lub wiele plików .mhtml (do 40 naraz) lub kliknij, aby wybrać ze swojego dysku.
+    <!-- ================= POJEDYNCZE PLIKI ================= -->
+    <section class="panel" aria-labelledby="single-title">
+      <h2 id="single-title" class="panel__title">Analiza pojedynczych plików</h2>
+      <p class="panel__desc">
+        Do 40 plików naraz. Raport otworzy się w aplikacji; eksport do PDF, HTML lub JSON z widoku raportu.
       </p>
 
       <div class="uploader-wrapper">
         <FileUploader
-          title="Wybierz pliki MHTML do analizy"
+          title="Pliki MHTML do analizy"
           :multiple="true"
           :max-files="40"
           :simulate-progress="false"
@@ -64,347 +146,105 @@
         />
       </div>
 
-      <!-- Status uploadu / przejścia -->
-      <div
-        v-if="uploadStatus"
-        class="upload-status"
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        <span class="upload-status__icon" aria-hidden="true">
-          {{ uploadStatus.icon }}
-        </span>
-        <span class="upload-status__text">{{ uploadStatus.message }}</span>
-      </div>
-
-      <!-- Error message -->
-      <div
-        v-if="uploadError"
-        class="upload-error"
-        role="alert"
-        aria-live="assertive"
-        aria-atomic="true"
-      >
-        <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 18 18" fill="none">
-          <circle cx="9" cy="9" r="8" stroke="currentColor" stroke-width="1.5"/>
-          <path d="M9 5v5M9 12.5v.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-        </svg>
-        <span>{{ uploadError }}</span>
+      <p v-if="uploadStatus" class="upload-status" role="status" aria-live="polite">{{ uploadStatus }}</p>
+      <div v-if="uploadError" class="notice notice--error" role="alert">
+        <div class="notice__body">{{ uploadError }}</div>
       </div>
     </section>
 
-    <!-- ====================================================
-         WCZYTANE PLIKI — auto-analiza przy starcie
-    ==================================================== -->
-    <section
-      v-if="preloadedAnalyses.length > 0"
-      class="preloaded-section"
-      aria-labelledby="preloaded-title"
-    >
-      <h2 id="preloaded-title" class="section-title">
-        Wczytane pliki z katalogu audytu
-      </h2>
-      <p class="section-subtitle">
-        Aplikacja automatycznie przeanalizowała pliki MHTML znalezione przy starcie.
-        Kliknij plik, aby przejść do raportu.
-      </p>
-
-      <div
-        v-if="isPollingPreloaded"
-        class="preloaded-progress"
-        role="status"
-        aria-live="polite"
-      >
-        <span aria-hidden="true">⏳</span>
-        Trwa analiza plików w tle…
-      </div>
-
-      <ul class="preloaded-list" role="list">
-        <li
-          v-for="entry in preloadedAnalyses"
-          :key="entry.analysis_id"
-          class="preloaded-item"
-          :class="`preloaded-item--${entry.status}`"
-        >
-          <router-link
-            v-if="entry.status === 'completed'"
-            :to="{ name: 'analysis' }"
-            class="preloaded-item__link"
-            @click="goToReport(entry.analysis_id)"
-            :aria-label="`Otwórz raport: ${entry.filename}`"
-          >
-            <span class="preloaded-item__icon" aria-hidden="true">📄</span>
-            <span class="preloaded-item__name">{{ entry.filename }}</span>
-            <span
-              v-if="entry.summary"
-              class="preloaded-item__badge"
-              :class="entry.summary.critical_errors > 0 ? 'badge--error' : 'badge--ok'"
-            >
-              {{ entry.summary.compliance_percentage }}%
-            </span>
-            <span class="preloaded-item__arrow" aria-hidden="true">→</span>
-          </router-link>
-
-          <div v-else-if="entry.status === 'pending'" class="preloaded-item__row preloaded-item__row--pending">
-            <span class="preloaded-item__icon" aria-hidden="true">⏳</span>
-            <span class="preloaded-item__name">{{ entry.filename }}</span>
-            <span class="preloaded-item__status-label">Analiza w toku…</span>
-          </div>
-
-          <div v-else-if="entry.status === 'error'" class="preloaded-item__row preloaded-item__row--error">
-            <span class="preloaded-item__icon" aria-hidden="true">⚠️</span>
-            <span class="preloaded-item__name">{{ entry.filename }}</span>
-            <span class="preloaded-item__status-label">Błąd analizy</span>
-          </div>
-        </li>
-      </ul>
-    </section>
-
-    <!-- ====================================================
-         FEATURES SECTION
-    ==================================================== -->
-    <section class="features" aria-labelledby="features-title">
-      <h2 id="features-title" class="section-title">Możliwości Analizatora</h2>
-      <p class="section-subtitle">
-        Sprawdzamy ~50 kryteriów WCAG 2.1 na poziomie AA — w czterech filarach dostępności.
-      </p>
-
-      <div class="features-grid" role="list">
-        <article
-          v-for="feature in features"
-          :key="feature.id"
-          class="feature-card"
-          role="listitem"
-          :aria-label="feature.title"
-        >
-          <div class="feature-card__icon" aria-hidden="true">{{ feature.icon }}</div>
-          <h3 class="feature-card__title">{{ feature.title }}</h3>
-          <p class="feature-card__desc">{{ feature.description }}</p>
-        </article>
-      </div>
-    </section>
-
-    <!-- ====================================================
-         WCAG PILLARS SECTION
-    ==================================================== -->
-    <section class="pillars" aria-labelledby="pillars-title">
-      <h2 id="pillars-title" class="section-title">4 Filary WCAG 2.1</h2>
-
-      <ol class="pillars-list">
-        <li
-          v-for="pillar in wcagPillars"
-          :key="pillar.code"
-          class="pillar-item"
-        >
-          <div class="pillar-item__header">
-            <span class="pillar-item__code" aria-label="`Filar ${pillar.code}`">
-              {{ pillar.code }}
-            </span>
-            <strong class="pillar-item__name">{{ pillar.name }}</strong>
-            <span class="pillar-item__count">{{ pillar.criteria }} kryteriów</span>
-          </div>
-          <p class="pillar-item__desc">{{ pillar.description }}</p>
-        </li>
-      </ol>
-    </section>
-
-    <!-- ====================================================
-         HOW IT WORKS
-    ==================================================== -->
-    <section class="how-it-works" aria-labelledby="how-title">
-      <h2 id="how-title" class="section-title">Jak To Działa</h2>
-
-      <ol class="steps-list">
-        <li
-          v-for="(step, index) in steps"
-          :key="index"
-          class="step-item"
-        >
-          <div class="step-item__number" aria-hidden="true">{{ index + 1 }}</div>
-          <div class="step-item__content">
-            <strong class="step-item__title">{{ step.title }}</strong>
-            <p class="step-item__desc">{{ step.description }}</p>
-          </div>
-        </li>
-      </ol>
-    </section>
-
-  </main>
+    <p class="hint">
+      <strong>Jak zapisać stronę jako MHTML:</strong>
+      w Chrome lub Edge naciśnij Ctrl+S i wybierz typ „Strona internetowa, jeden plik”.
+    </p>
+  </div>
 </template>
 
 <script setup>
-/**
- * HomeView.vue
- *
- * Strona główna aplikacji WCAG 2.1 AA Analyzer.
- * Prezentuje hero, uploader, features grid i opis działania.
- */
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAnalysisStore } from '@/stores/analysisStore'
 import FileUploader from '@/components/forms/FileUploader.vue'
-
-/* ============================================================
-   STAŁE — dane sekcji
-============================================================ */
-
-const features = [
-  {
-    id: 'offline',
-    icon: '🔒',
-    title: 'Offline-first',
-    description: 'Działa całkowicie bez połączenia z internetem. Twoje pliki nie opuszczają komputera.'
-  },
-  {
-    id: 'fast',
-    icon: '⚡',
-    title: 'Szybka Analiza',
-    description: 'Kompletna weryfikacja ~50 kryteriów WCAG 2.1 AA w mniej niż 30 sekund.'
-  },
-  {
-    id: 'detailed',
-    icon: '📋',
-    title: 'Szczegółowe Raporty',
-    description: 'Każdy błąd zawiera opis, rekomendację i wskazanie konkretnego elementu HTML.'
-  },
-  {
-    id: 'export',
-    icon: '📤',
-    title: 'Eksport Raportów',
-    description: 'Generuj raporty w formatach HTML, PDF i JSON — gotowe do dołączenia do dokumentacji.'
-  },
-  {
-    id: 'history',
-    icon: '📊',
-    title: 'Historia Analiz',
-    description: 'Porównuj wyniki w czasie — śledź postęp w poprawie dostępności swojej strony.'
-  },
-  {
-    id: 'free',
-    icon: '🆓',
-    title: 'Całkowicie Darmowy',
-    description: 'Open-source, bez paywall, bez subskrypcji. Dla webdeveloperów i instytucji publicznych.'
-  }
-]
-
-const wcagPillars = [
-  {
-    code: '1.',
-    name: 'Postrzegalność',
-    criteria: 18,
-    description: 'Treść i interfejs muszą być dostrzegalne dla wszystkich użytkowników — tekst alternatywny, kontrast, napisy.'
-  },
-  {
-    code: '2.',
-    name: 'Funkcjonalność',
-    criteria: 16,
-    description: 'Interfejs musi być w pełni obsługiwany z klawiatury — brak pułapek na fokus, widoczny wskaźnik.'
-  },
-  {
-    code: '3.',
-    name: 'Zrozumiałość',
-    criteria: 10,
-    description: 'Treść i obsługa interfejsu muszą być zrozumiałe — język strony, czytelne etykiety, walidacja formularzy.'
-  },
-  {
-    code: '4.',
-    name: 'Solidność',
-    criteria: 4,
-    description: 'Treść musi być wystarczająco solidna, by mogły ją interpretować różne technologie wspomagające.'
-  }
-]
-
-const steps = [
-  {
-    title: 'Zapisz stronę jako MHTML',
-    description: 'W przeglądarce Chrome: Ctrl+S → format "Strona internetowa, jeden plik". Plik .mhtml zawiera cały HTML, CSS i zasoby.'
-  },
-  {
-    title: 'Wgraj plik do Analizatora',
-    description: 'Przeciągnij plik .mhtml na pole poniżej lub kliknij "Wybierz plik". Maksymalny rozmiar: 50 MB.'
-  },
-  {
-    title: 'Uruchom Analizę',
-    description: 'Kliknij "Analizuj" — backend sprawdzi ~50 kryteriów WCAG 2.1 AA. Wyniki pojawią się w ciągu 30 sekund.'
-  },
-  {
-    title: 'Przejrzyj Raport i Eksportuj',
-    description: 'Raport grupuje błędy według wagi i kryterium WCAG. Eksportuj do PDF lub HTML dla klienta / audytora.'
-  }
-]
-
-/* ============================================================
-   UPLOAD STATE
-============================================================ */
-
-const uploadStatus = ref(null)
-const uploadError  = ref(null)
+import Button from '@/components/ui/Button.vue'
 
 const router        = useRouter()
 const analysisStore = useAnalysisStore()
 
-const preloadedAnalyses = computed(() => analysisStore.preloadedAnalyses)
-const isPollingPreloaded = computed(() => analysisStore.isPollingPreloaded)
+/* ---------------- Audyt folderu ---------------- */
+
+const entries        = computed(() => analysisStore.preloadedAnalyses)
+const isAuditRunning = computed(() => analysisStore.isPollingPreloaded)
+const auditOutputDir = computed(() => analysisStore.auditOutputDir)
+const auditError     = computed(() => analysisStore.auditError)
+const folderError    = ref(null)
+
+const completed   = computed(() => entries.value.filter(e => e.status === 'completed' && e.summary))
+const doneCount   = computed(() => entries.value.filter(e => e.status !== 'pending').length)
+const failedCount = computed(() => entries.value.filter(e => e.status === 'error').length)
+
+const totals = computed(() => completed.value.reduce(
+  (acc, e) => ({
+    critical: acc.critical + (e.summary.critical_errors || 0),
+    major:    acc.major + (e.summary.major_errors || 0),
+  }),
+  { critical: 0, major: 0 }
+))
+
+const averageCompliance = computed(() => {
+  if (!completed.value.length) return '—'
+  const sum = completed.value.reduce((acc, e) => acc + (e.summary.compliance_percentage || 0), 0)
+  return `${Math.round(sum / completed.value.length)}%`
+})
+
+/* Okno desktopowe (pywebview) — API wstrzykiwane asynchronicznie */
+const isDesktop = ref(!!window.pywebview)
+const onPywebviewReady = () => { isDesktop.value = true }
+onMounted(() => window.addEventListener('pywebviewready', onPywebviewReady))
+onUnmounted(() => window.removeEventListener('pywebviewready', onPywebviewReady))
+
+const handleChooseFolder = async () => {
+  folderError.value = null
+  const path = await window.pywebview.api.choose_folder()
+  if (!path) return  // użytkownik anulował
+  try {
+    await analysisStore.auditFolder(path)
+  } catch (err) {
+    folderError.value = err.message
+  }
+}
+
+const openOutputDir = () => window.pywebview.api.open_folder(auditOutputDir.value)
 
 const goToReport = (analysisId) => {
   const report = analysisStore.analyses.find(a => a.analysis_id === analysisId)
   if (report) analysisStore.setCurrentAnalysis(report)
 }
 
-/**
- * Wywoływany gdy użytkownik wybrał ≥1 plik (multi-file event).
- * Aktualizuje tylko status — faktyczny upload startuje z "upload-start".
- */
+/* ---------------- Pojedyncze pliki ---------------- */
+
+const uploadStatus = ref(null)
+const uploadError  = ref(null)
+
+const formatMB = (bytes) => (bytes / 1024 / 1024).toFixed(2)
+
 const handleFilesSelected = ({ files, count, totalSize }) => {
   uploadError.value  = null
-  const totalMB = (totalSize / 1024 / 1024).toFixed(2)
-  uploadStatus.value = {
-    icon:    '📂',
-    message: count === 1
-      ? `Gotowy do analizy: "${files[0].name}" (${totalMB} MB)`
-      : `Gotowe do analizy: ${count} pliki/plików (łącznie ${totalMB} MB)`
-  }
+  uploadStatus.value = count === 1
+    ? `Wybrano: „${files[0].name}” (${formatMB(totalSize)} MB)`
+    : `Wybrano plików: ${count} (łącznie ${formatMB(totalSize)} MB)`
 }
 
-/**
- * Backward-compat — wywoływany dla pojedynczego pliku.
- */
-const handleFileSelected = ({ file, name, size }) => {
+const handleFileSelected = ({ name, size }) => {
   uploadError.value  = null
-  const sizeMB = (size / 1024 / 1024).toFixed(2)
-  uploadStatus.value = {
-    icon:    '📄',
-    message: `Gotowy do analizy: "${name}" (${sizeMB} MB)`
-  }
+  uploadStatus.value = `Wybrano: „${name}” (${formatMB(size)} MB)`
 }
 
-/**
- * Wywoływany po kliknięciu "Analizuj N plików".
- * Payload: File[] (tablica)
- */
 const handleUploadStart = async (files) => {
-  uploadError.value  = null
-
-  // Normalizacja — może przyjść pojedynczy File lub File[]
+  uploadError.value = null
   const fileArray = Array.isArray(files) ? files : [files]
-
-  const count = fileArray.length
-  uploadStatus.value = {
-    icon:    '⏳',
-    message: count === 1
-      ? `Analizowanie "${fileArray[0].name}"…`
-      : `Analizowanie ${count} plików…`
-  }
-
-  // Przejdź do widoku analizy
   await router.push('/analysis')
-
-  if (count === 1) {
-    // Pojedynczy plik — istniejący flow
+  if (fileArray.length === 1) {
     analysisStore.uploadAndAnalyze(fileArray[0])
   } else {
-    // Batch — nowy flow
     analysisStore.uploadAndAnalyzeBatch(fileArray)
   }
 }
@@ -416,445 +256,237 @@ const handleFileCleared = () => {
 </script>
 
 <style scoped>
-/* ============================================================
-   LAYOUT BAZOWY
-============================================================ */
-
 .home-view {
-  max-width: 1200px;
+  max-width: 1100px;
   margin: 0 auto;
-  padding: var(--spacing-xl) var(--spacing-lg);
+  padding: var(--spacing-xl) var(--spacing-lg) var(--spacing-2xl);
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-3xl, 4rem);
-}
-
-/* ============================================================
-   HERO
-============================================================ */
-
-.hero {
-  text-align: center;
-  padding: var(--spacing-3xl, 4rem) 0 var(--spacing-2xl, 2.5rem);
-}
-
-.hero__content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   gap: var(--spacing-lg);
 }
 
-.hero__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.hero__title {
+.page-header__title {
   margin: 0;
-  font-size: clamp(var(--font-size-2xl), 5vw, 3rem);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
-  line-height: var(--line-height-tight);
-  letter-spacing: -0.02em;
-}
-
-.hero__subtitle {
-  margin: 0;
-  max-width: 56ch;
-  font-size: var(--font-size-lg);
-  color: var(--color-text-secondary);
-  line-height: var(--line-height-normal);
-}
-
-/* Badges */
-.hero__badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-sm);
-  justify-content: center;
-  margin-top: var(--spacing-sm);
-}
-
-.hero__badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-xs) var(--spacing-md);
-  background-color: var(--color-primary-light);
-  color: var(--color-primary-dark);
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  white-space: nowrap;
-}
-
-/* ============================================================
-   TYTUŁY SEKCJI (wspólne)
-============================================================ */
-
-.section-title {
-  margin: 0 0 var(--spacing-xs);
-  font-size: var(--font-size-xl);
+  font-size: var(--font-size-2xl);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
 }
 
-.section-subtitle {
-  margin: 0 0 var(--spacing-xl);
-  font-size: var(--font-size-base);
-  color: var(--color-text-secondary);
-  max-width: 72ch;
-  line-height: var(--line-height-normal);
-}
-
-/* ============================================================
-   UPLOADER SECTION
-============================================================ */
-
-.uploader-section {
-  border-top: 1px solid var(--color-border-light);
-  padding-top: var(--spacing-xl);
-}
-
-.uploader-wrapper {
-  max-width: 640px;
-}
-
-/* Status uploadu */
-.upload-status {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  margin-top: var(--spacing-md);
-  padding: var(--spacing-sm) var(--spacing-md);
-  background-color: var(--color-background-alt);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
+.page-header__lead {
+  margin: var(--spacing-xs) 0 0;
   color: var(--color-text-secondary);
 }
 
-.upload-status__icon { font-size: 1.1em; }
-
-/* Error */
-.upload-error {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  margin-top: var(--spacing-md);
-  padding: var(--spacing-sm) var(--spacing-md);
-  background-color: var(--color-error-light);
-  border: 1px solid var(--color-error);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-error);
-}
-
-/* ============================================================
-   FEATURES GRID
-============================================================ */
-
-.features {
-  border-top: 1px solid var(--color-border-light);
-  padding-top: var(--spacing-xl);
-}
-
-.features-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: var(--spacing-lg);
-}
-
-.feature-card {
-  background-color: var(--color-background);
+/* ---------- Panel ---------- */
+.panel {
+  background: var(--color-background);
   border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   padding: var(--spacing-lg);
-  transition: box-shadow var(--transition-fast), transform var(--transition-fast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
 }
 
-.feature-card:hover {
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
+.panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-lg);
 }
 
-.feature-card__icon {
-  font-size: 2rem;
-  margin-bottom: var(--spacing-sm);
-  line-height: 1;
-}
-
-.feature-card__title {
-  margin: 0 0 var(--spacing-xs);
-  font-size: var(--font-size-base);
+.panel__title {
+  margin: 0;
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
 }
 
-.feature-card__desc {
-  margin: 0;
+.panel__desc {
+  margin: var(--spacing-xs) 0 0;
+  max-width: 70ch;
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   line-height: var(--line-height-normal);
 }
 
-/* ============================================================
-   WCAG PILLARS
-============================================================ */
+.panel__head .panel__desc { margin-bottom: 0; }
 
-.pillars {
-  border-top: 1px solid var(--color-border-light);
-  padding-top: var(--spacing-xl);
-}
-
-.pillars-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--spacing-md);
-}
-
-.pillar-item {
-  background-color: var(--color-background-alt);
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-md);
-}
-
-.pillar-item__header {
+/* ---------- Komunikaty ---------- */
+.notice {
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
-  margin-bottom: var(--spacing-xs);
-  flex-wrap: wrap;
-}
-
-.pillar-item__code {
-  font-family: var(--font-family-mono);
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-primary);
-  flex-shrink: 0;
-}
-
-.pillar-item__name {
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid;
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
   font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
 }
 
-.pillar-item__count {
-  margin-left: auto;
+.notice--success { background: var(--color-success-light); border-color: var(--color-success); color: var(--color-text-primary); }
+.notice--error   { background: var(--color-error-light);   border-color: var(--color-error);   color: var(--color-text-primary); }
+
+.notice__path {
+  font-family: var(--font-family-mono);
+  word-break: break-all;
+}
+
+/* ---------- Postęp ---------- */
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.progress__bar {
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--color-background-alt);
+  overflow: hidden;
+}
+.progress__bar::-webkit-progress-bar   { background: var(--color-background-alt); }
+.progress__bar::-webkit-progress-value { background: var(--color-primary); transition: width var(--transition-normal); }
+
+/* ---------- Statystyki ---------- */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+}
+
+.stats__item {
+  padding: var(--spacing-sm) var(--spacing-md);
+}
+.stats__item + .stats__item { border-left: 1px solid var(--color-border-light); }
+
+.stats dt {
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.stats dd {
+  margin: var(--spacing-xs) 0 0;
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats__note { font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); color: var(--color-text-secondary); }
+.stats__value--bad  { color: var(--color-error) !important; }
+.stats__value--warn { color: var(--color-warning) !important; }
+
+/* ---------- Tabela wyników ---------- */
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+}
+
+.results {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.results th,
+.results td {
+  padding: var(--spacing-sm) var(--spacing-md);
+  text-align: left;
+  border-bottom: 1px solid var(--color-border-light);
   white-space: nowrap;
 }
 
-.pillar-item__desc {
-  margin: 0;
+.results thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-background-alt);
   font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  line-height: var(--line-height-normal);
-}
-
-/* ============================================================
-   HOW IT WORKS
-============================================================ */
-
-.how-it-works {
-  border-top: 1px solid var(--color-border-light);
-  padding-top: var(--spacing-xl);
-}
-
-.steps-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-md);
-  counter-reset: steps;
-}
-
-.step-item {
-  display: flex;
-  gap: var(--spacing-md);
-  align-items: flex-start;
-}
-
-.step-item__number {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background-color: var(--color-primary);
-  color: var(--color-text-inverse);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-bold);
-  font-family: var(--font-family-mono);
-}
-
-.step-item__content {
-  padding-top: var(--spacing-xs);
-}
-
-.step-item__title {
-  display: block;
-  font-size: var(--font-size-base);
   font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-  margin-bottom: var(--spacing-xs);
-}
-
-.step-item__desc {
-  margin: 0;
-  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
-  line-height: var(--line-height-normal);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
-/* ============================================================
-   WCZYTANE PLIKI — preloaded section
-============================================================ */
+.results tbody tr:last-child th,
+.results tbody tr:last-child td { border-bottom: none; }
+.results tbody tr:hover { background: var(--color-background-alt); }
 
-.preloaded-section {
-  border-top: 1px solid var(--color-border-light);
-  padding-top: var(--spacing-xl);
+.results .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
-.preloaded-progress {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-md);
-  padding: var(--spacing-sm) var(--spacing-md);
-  background-color: var(--color-background-alt);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
-.preloaded-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
-.preloaded-item__link,
-.preloaded-item__row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-md);
-  background-color: var(--color-background);
-  text-decoration: none;
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-  transition: box-shadow var(--transition-fast);
-}
-
-.preloaded-item__link:hover {
-  box-shadow: var(--shadow-sm);
-  border-color: var(--color-primary);
-}
-
-.preloaded-item__link:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: var(--focus-outline-offset);
-}
-
-.preloaded-item__name {
-  flex: 1;
+.results__file {
+  background: transparent; /* globalny styl th koloruje nagłówki wierszy */
+  max-width: 420px;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-weight: var(--font-weight-normal);
+  color: var(--color-text-primary);
+}
+
+.cell--bad  { color: var(--color-error);   font-weight: var(--font-weight-semibold); }
+.cell--warn { color: var(--color-warning); font-weight: var(--font-weight-semibold); }
+
+.status { font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
+.status--ok      { color: var(--color-success); }
+.status--pending { color: var(--color-text-secondary); }
+.status--error   { color: var(--color-error); white-space: normal; }
+
+.results__action { text-align: right; }
+
+.results__link {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+}
+.results__link:hover { text-decoration: underline; }
+.results__link:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-outline-offset);
+  border-radius: var(--radius-sm);
+}
+
+/* ---------- Pojedyncze pliki ---------- */
+.uploader-wrapper { max-width: 640px; }
+/* legenda dubluje nagłówek panelu — zostaje tylko dla czytników ekranu */
+.uploader-wrapper :deep(.uploader-legend) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
   white-space: nowrap;
 }
 
-.preloaded-item__icon {
-  flex-shrink: 0;
-  font-size: 1em;
-}
-
-.preloaded-item__badge {
-  flex-shrink: 0;
-  padding: 2px var(--spacing-xs);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-}
-
-.badge--ok    { background-color: var(--color-success-light, #d1fae5); color: var(--color-success, #065f46); }
-.badge--error { background-color: var(--color-error-light, #fee2e2);   color: var(--color-error, #991b1b); }
-
-.preloaded-item__arrow {
-  flex-shrink: 0;
-  color: var(--color-primary);
-}
-
-.preloaded-item__status-label {
-  flex-shrink: 0;
-  font-size: var(--font-size-xs);
+.upload-status {
+  margin: 0;
+  font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
 }
 
-.preloaded-item__row--error {
-  border-color: var(--color-error-light, #fee2e2);
-  background-color: var(--color-error-light, #fee2e2);
+.hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
 }
 
-/* ============================================================
-   RESPONSYWNOŚĆ
-============================================================ */
-
-@media (max-width: 639px) {
-  .home-view {
-    padding: var(--spacing-lg) var(--spacing-md);
-    gap: var(--spacing-2xl, 2.5rem);
-  }
-
-  .hero {
-    padding: var(--spacing-xl) 0 var(--spacing-lg);
-  }
-
-  .hero__subtitle {
-    font-size: var(--font-size-base);
-  }
-
-  .hero__badges {
-    gap: var(--spacing-xs);
-  }
-
-  .features-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .pillars-list {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* ============================================================
-   PREFERS-REDUCED-MOTION
-============================================================ */
-
-@media (prefers-reduced-motion: reduce) {
-  .feature-card {
-    transition: none;
-  }
-
-  .feature-card:hover {
-    transform: none;
-  }
+@media (max-width: 720px) {
+  .panel__head { flex-direction: column; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats__item:nth-child(3) { border-left: none; }
+  .stats__item:nth-child(n + 3) { border-top: 1px solid var(--color-border-light); }
 }
 </style>

@@ -132,7 +132,6 @@ CORS_ORIGINS=http://localhost:5173
 
 ```env
 # frontend/.env
-VITE_API_URL=http://localhost:8000
 VITE_APP_NAME=WCAG Analyzer
 ```
 
@@ -140,30 +139,26 @@ VITE_APP_NAME=WCAG Analyzer
 
 ## 🚀 Uruchomienie
 
-### 📁 Katalog z plikami MHTML — `C:\wcag`
+### 🖥️ Aplikacja desktopowa
 
-Przed uruchomieniem aplikacji utwórz katalog **`C:\wcag`** i wgraj do niego pliki `.mhtml` / `.mht`, które chcesz przeanalizować.
+Aplikacja działa w osobnym oknie Windows — bez przeglądarki.
+
+- **`start.bat`** — uruchamia okno aplikacji (wymaga `backend\venv` i Node.js; frontend budowany automatycznie przy pierwszym starcie).
+- **`WCAG-Analyzer.exe`** — samodzielny plik, bez Pythona i Node.js. Budowanie: `.\build_exe.ps1` → `backend\dist\WCAG-Analyzer.exe`. Wymaga WebView2 (wbudowany w Windows 11).
+
+### 📁 Audyt folderu
+
+1. Kliknij **„Wybierz folder z plikami MHTML”** i wskaż folder — analizowane są wszystkie `.mhtml` / `.mht` z folderu i podfolderów.
+2. Postęp widać na liście „Pliki z wybranego folderu”.
+3. Wynik trafia na **Pulpit** do folderu **`Wynik audytu RRRR-MM-DD`** (kolejny audyt tego samego dnia: `… (2)`):
 
 ```
-C:\wcag\
-├── strona-glowna.mhtml
-├── kontakt.mhtml
-├── formularz.mht
-└── raporty\              # (tworzone automatycznie) wygenerowane raporty XLSX/DOCX/MD
+Pulpit\Wynik audytu 2026-12-18\
+├── Audyt_WCAG_zbiorczy.xlsx   # arkusz na każdy plik + Legenda
+└── Audyt_WCAG_zbiorczy.docx   # wszystkie błędy, przy każdym nazwa pliku źródłowego
 ```
 
-- Po starcie backend **automatycznie skanuje `C:\wcag`** i analizuje wszystkie znalezione pliki MHTML (autoload).
-- Gotowe raporty (XLSX, DOCX oraz zbiorczy MD) zapisywane są w podkatalogu **`C:\wcag\raporty`**.
-- Pliki możesz też wgrać ręcznie przez interfejs webowy (Upload) — katalog `C:\wcag` nie jest wtedy wymagany.
-
-**Zmiana katalogu (opcjonalnie):** domyślne ścieżki można nadpisać zmiennymi środowiskowymi przed uruchomieniem:
-
-```powershell
-$env:WCAG_FILES_DIR  = "C:\wcag"            # katalog źródłowy z plikami MHTML
-$env:WCAG_OUTPUT_DIR = "C:\wcag\raporty"    # katalog na wygenerowane raporty
-```
-
-> Skrypty `start.ps1` / `start.bat` ustawiają domyślnie `WCAG_FILES_DIR=C:\wcag`.
+Pojedyncze pliki można nadal przeciągnąć na pole uploadu i eksportować ręcznie z widoku raportu.
 
 ### Development Mode
 
@@ -187,19 +182,13 @@ npm run dev
 # Frontend dostępny na: http://localhost:5173
 ```
 
-Otwórz w przeglądarce: **http://localhost:5173** 🎉
+Otwórz w przeglądarce: **http://localhost:5173** 🎉 (albo `start.ps1`, który robi oba kroki).
+Przycisk wyboru folderu działa tylko w oknie desktopowym — w przeglądarce dostępny jest upload plików.
 
 ### Production Build
 
-```bash
-# Frontend build
-cd frontend
-npm run build
-# Wynik w: frontend/dist/
-
-# Backend run
-cd backend
-python run_backend.py --prod
+```powershell
+.\build_exe.ps1   # -> backend\dist\WCAG-Analyzer.exe
 ```
 
 ---

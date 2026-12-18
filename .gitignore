@@ -34,3 +34,10 @@ _docs/
 # Backend cache & venv
 backend/.pytest_cache/
 backend/venv/
+
+# PyInstaller
+backend/build/
+*.spec
+
+# Claude Code (lokalne ustawienia)
+.claude/settings.local.json

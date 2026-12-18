@@ -303,6 +303,8 @@ class DOCXReportGenerator:
                     r2.cells[1].text = text or "—"
                     r2.cells[1].paragraphs[0].runs[0].font.size = Pt(9)
 
+                if isinstance(issue, dict) and issue.get("source_file"):
+                    _issue_row("Plik", issue["source_file"])
                 _issue_row("Problem", description)
                 _issue_row("Rekomendacja", recommendation)
 
