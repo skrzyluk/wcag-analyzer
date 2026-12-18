@@ -55,6 +55,7 @@
   --color-border:         #767676;  /* Kontrast:  4.54:1 na białym ✅ */
   --color-border-light:   #cccccc;  /* Dekoracyjne obramowania (nie tekst) */
   --color-border-focus:   var(--color-primary);
+  --color-link-visited:   #551a8b;
 
   --color-background:       #ffffff; /* Białe tło */
   --color-background-alt:   #f5f5f5; /* Alternatywne tło sekcji */
@@ -194,6 +195,46 @@
   /* Columns */
   --grid-columns: 12;
   --grid-gap:     var(--spacing-md);
+}
+
+/* ============================================================
+   CIEMNY MOTYW — <html data-theme="dark"> (przełącznik w nagłówku)
+   Kontrasty na tle #16191d: tekst 14:1, pomocniczy 7.6:1,
+   primary 6.9:1. --color-text-inverse jest ciemny, bo w tym
+   motywie kolorowe tła (przyciski, odznaki) są jasne.
+============================================================ */
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-primary:       #5aa9ff;
+  --color-primary-dark:  #8cc4ff;
+  --color-primary-light: #16283d;
+
+  --color-success:       #4cc77a;
+  --color-success-light: #132a1d;
+  --color-warning:       #f0a54a;
+  --color-warning-light: #2e2210;
+  --color-error:         #ff7b7b;
+  --color-error-light:   #331717;
+  --color-info:          #5aa9ff;
+  --color-info-light:    #12243a;
+
+  --color-text-primary:   #e8eaed;
+  --color-text-secondary: #a9b1bb;
+  --color-text-disabled:  #8b939d;
+  --color-text-inverse:   #0d1117;
+
+  --color-border:         #8b939d;
+  --color-border-light:   #343a42;
+  --color-link-visited:   #c9a2ff;
+
+  --color-background:     #16191d;
+  --color-background-alt: #1f2328;
+
+  --focus-ring: 0 0 0 3px rgba(90, 169, 255, 0.45);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
 
 /* ============================================================

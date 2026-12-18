@@ -1,44 +1,25 @@
 <template>
-  <!--
-    HomeView.vue — ekran roboczy: audyt folderu MHTML + analiza pojedynczych plików.
-    WCAG 2.1 AA: 1.3.1 (tabela z nagłówkami, sekcje z aria-labelledby), 2.4.6 (opisowe
-    nagłówki), 4.1.3 (komunikaty stanu w role=status / role=alert), 1.4.1 (status
-    w tekście, nie tylko kolorem).
-  -->
   <div class="home-view">
 
-    <header class="page-header">
-      <h1 class="page-header__title">Audyt dostępności WCAG 2.1 AA</h1>
-      <p class="page-header__lead">
-        Analiza stron zapisanych jako MHTML. Pliki są przetwarzane lokalnie i nie opuszczają komputera.
-      </p>
-    </header>
+    <h1 class="sr-only">Audyt WCAG 2.1 AA</h1>
 
-    <!-- ================= AUDYT FOLDERU ================= -->
     <section v-if="isDesktop" class="panel" aria-labelledby="audit-title">
       <div class="panel__head">
-        <div>
-          <h2 id="audit-title" class="panel__title">Audyt folderu</h2>
-          <p class="panel__desc">
-            Wszystkie pliki .mhtml i .mht z wybranego folderu i podfolderów. Wynik — jeden plik XLSX
-            i jeden DOCX — trafi na Pulpit do folderu „Wynik audytu [data]”.
-          </p>
-        </div>
-        <Button size="lg" :loading="isAuditRunning" @click="handleChooseFolder">
+        <h2 id="audit-title" class="panel__title">Audyt folderu</h2>
+        <Button :loading="isAuditRunning" @click="handleChooseFolder">
           Wybierz folder…
         </Button>
       </div>
 
       <div v-if="auditOutputDir" class="notice notice--success" role="status">
         <div class="notice__body">
-          <strong>Audyt zakończony.</strong>
-          Wyniki zapisano w: <span class="notice__path">{{ auditOutputDir }}</span>
+          Zapisano w <span class="notice__path">{{ auditOutputDir }}</span>
         </div>
         <Button variant="secondary" size="sm" @click="openOutputDir">Otwórz folder</Button>
       </div>
       <div v-if="auditError" class="notice notice--error" role="alert">
         <div class="notice__body">
-          <strong>Nie udało się zapisać wyniku audytu.</strong> {{ auditError }}
+          Nie udało się zapisać wyniku: {{ auditError }}
         </div>
       </div>
       <div v-if="folderError" class="notice notice--error" role="alert">
@@ -126,36 +107,18 @@
       </template>
     </section>
 
-    <!-- ================= POJEDYNCZE PLIKI ================= -->
     <section class="panel" aria-labelledby="single-title">
-      <h2 id="single-title" class="panel__title">Analiza pojedynczych plików</h2>
-      <p class="panel__desc">
-        Do 40 plików naraz. Raport otworzy się w aplikacji; eksport do PDF, HTML lub JSON z widoku raportu.
-      </p>
-
+      <h2 id="single-title" class="panel__title">Pojedyncze pliki</h2>
       <div class="uploader-wrapper">
         <FileUploader
           title="Pliki MHTML do analizy"
           :multiple="true"
           :max-files="40"
           :simulate-progress="false"
-          @files-selected="handleFilesSelected"
-          @file-selected="handleFileSelected"
           @upload-start="handleUploadStart"
-          @file-cleared="handleFileCleared"
         />
       </div>
-
-      <p v-if="uploadStatus" class="upload-status" role="status" aria-live="polite">{{ uploadStatus }}</p>
-      <div v-if="uploadError" class="notice notice--error" role="alert">
-        <div class="notice__body">{{ uploadError }}</div>
-      </div>
     </section>
-
-    <p class="hint">
-      <strong>Jak zapisać stronę jako MHTML:</strong>
-      w Chrome lub Edge naciśnij Ctrl+S i wybierz typ „Strona internetowa, jeden plik”.
-    </p>
   </div>
 </template>
 
@@ -221,25 +184,7 @@ const goToReport = (analysisId) => {
 
 /* ---------------- Pojedyncze pliki ---------------- */
 
-const uploadStatus = ref(null)
-const uploadError  = ref(null)
-
-const formatMB = (bytes) => (bytes / 1024 / 1024).toFixed(2)
-
-const handleFilesSelected = ({ files, count, totalSize }) => {
-  uploadError.value  = null
-  uploadStatus.value = count === 1
-    ? `Wybrano: „${files[0].name}” (${formatMB(totalSize)} MB)`
-    : `Wybrano plików: ${count} (łącznie ${formatMB(totalSize)} MB)`
-}
-
-const handleFileSelected = ({ name, size }) => {
-  uploadError.value  = null
-  uploadStatus.value = `Wybrano: „${name}” (${formatMB(size)} MB)`
-}
-
 const handleUploadStart = async (files) => {
-  uploadError.value = null
   const fileArray = Array.isArray(files) ? files : [files]
   await router.push('/analysis')
   if (fileArray.length === 1) {
@@ -247,11 +192,6 @@ const handleUploadStart = async (files) => {
   } else {
     analysisStore.uploadAndAnalyzeBatch(fileArray)
   }
-}
-
-const handleFileCleared = () => {
-  uploadStatus.value = null
-  uploadError.value  = null
 }
 </script>
 
@@ -263,18 +203,6 @@ const handleFileCleared = () => {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-lg);
-}
-
-.page-header__title {
-  margin: 0;
-  font-size: var(--font-size-2xl);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-}
-
-.page-header__lead {
-  margin: var(--spacing-xs) 0 0;
-  color: var(--color-text-secondary);
 }
 
 /* ---------- Panel ---------- */
@@ -290,7 +218,7 @@ const handleFileCleared = () => {
 
 .panel__head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--spacing-lg);
 }
@@ -301,16 +229,6 @@ const handleFileCleared = () => {
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
 }
-
-.panel__desc {
-  margin: var(--spacing-xs) 0 0;
-  max-width: 70ch;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  line-height: var(--line-height-normal);
-}
-
-.panel__head .panel__desc { margin-bottom: 0; }
 
 /* ---------- Komunikaty ---------- */
 .notice {
@@ -469,18 +387,6 @@ const handleFileCleared = () => {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
-}
-
-.upload-status {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
-.hint {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
 }
 
 @media (max-width: 720px) {

@@ -2,17 +2,17 @@
 markdown_report_generator.py - Zbiorczy raport audytowy WCAG 2.1 AA w formacie Markdown.
 
 Agreguje wyniki ze wszystkich przeanalizowanych podstron i buduje jeden, bardzo
-szczegolowy dokument Markdown odwzorowujacy strukture formalnego raportu z oceny
-dostepnosci cyfrowej (wg ustawy z 4 kwietnia 2019 r. + WCAG 2.1 AA). Dokument jest
-przeznaczony jako material zrodlowy do odtworzenia raportu Word przy pomocy czatu Claude.
+szczegółowy dokument Markdown odwzorowujący strukturę formalnego raportu z oceny
+dostępności cyfrowej (wg ustawy z 4 kwietnia 2019 r. + WCAG 2.1 AA). Dokument jest
+przeznaczony jako material źródłowy do odtworzenia raportu Word przy pomocy czatu Claude.
 
-API (spojne z pozostalymi generatorami):
+API (spójne z pozostałymi generatorami):
     MarkdownReportGenerator().generate(reports, meta=None) -> str
     MarkdownReportGenerator().generate_bytes(reports, meta=None) -> bytes
     MarkdownReportGenerator().generate_file(reports, path, meta=None) -> str
 
-`reports` = lista slownikow analizy (kształt z _store): filename, page_title,
-page_url, summary, issues[]. Dla pojedynczej analizy przekazuje sie [r].
+`reports` = lista słowników analizy (kształt z _store): filename, page_title,
+page_url, summary, issues[]. Dla pojedynczej analizy przekazuje się [r].
 """
 
 from __future__ import annotations
@@ -37,9 +37,9 @@ LEGAL_BASELINE_CRITERIA = 49
 _SEVERITY_RANK = {"critical": 3, "major": 2, "minor": 1, "warning": 0}
 _SEVERITY_LABEL = {
     "critical": "KRYTYCZNY",
-    "major":    "POWAZNY",
+    "major":    "POWAŻNY",
     "minor":    "DROBNY",
-    "warning":  "OSTRZEZENIE",
+    "warning":  "OSTRZEŻENIE",
 }
 
 #: Kryteria faktycznie sprawdzane przez WCAGValidator (metody check_* w validate()).
@@ -148,14 +148,14 @@ def _report_label(report: dict) -> str:
 
 
 def _cell(text: str) -> str:
-    """Bezpieczna komorka tabeli Markdown: escape '|' i zamiana nowych linii na <br>."""
+    """Bezpieczna komórka tabeli Markdown: escape '|' i zamiana nowych linii na <br>."""
     s = (text or "").replace("\r\n", "\n").replace("\r", "\n")
     s = s.replace("|", "\\|").replace("\n", "<br>")
     return s.strip()
 
 
 def _dedup(seq: Iterable[str]) -> list[str]:
-    """Usuwa duplikaty zachowując kolejnosc; pomija puste."""
+    """Usuwa duplikaty zachowując kolejność; pomija puste."""
     seen: set[str] = set()
     out: list[str] = []
     for item in seq:
@@ -171,7 +171,7 @@ def _dedup(seq: Iterable[str]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 def _aggregate(reports: list[dict]) -> dict:
-    """Buduje strukture zagregowana ze wszystkich raportow."""
+    """Buduje strukturę zagregowana ze wszystkich raportów."""
     # criterion_id -> dane zagregowane
     crit: dict[str, dict] = {}
     pages: list[dict] = []

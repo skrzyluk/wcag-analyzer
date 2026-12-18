@@ -236,9 +236,7 @@ const props = defineProps({
 }
 
 .btn--danger:hover:not(:disabled) {
-  /* Przyciemniamy o ~15% — #a30000 */
-  background-color: #a30000;
-  border-color:     #a30000;
+  filter: brightness(0.88);
 }
 
 .btn--danger:active:not(:disabled) {

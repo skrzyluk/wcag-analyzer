@@ -36,7 +36,7 @@ def make_workbook(pages, focus_steps=None):
 def make_page(issues=None, sheet_name="Test", prefix="TST1", title="Test"):
     if issues is None:
         issues = [
-            Issue(id="i1", wcag_criterion="1.1.1 Tresc", severity="critical",
+            Issue(id="i1", wcag_criterion="1.1.1 Treść", severity="critical",
                   description="Brak alt.", recommendation="Dodaj alt.",
                   affected_elements=[AffectedElement(tag="img",
                       html_snippet="<img>", html_after='<img alt="ok">')]),
@@ -51,11 +51,11 @@ def make_page(issues=None, sheet_name="Test", prefix="TST1", title="Test"):
 
 def make_focus_steps():
     return [
-        FocusStep(krok="Pre", obszar_strony="Naglowek strony",
+        FocusStep(krok="Pre", obszar_strony="Nagłówek strony",
                   element="Link: Skip", uzasadnienie="WCAG 2.4.1"),
         FocusStep(krok="1", obszar_strony="Nawigacja",
                   element="Link: Home", uzasadnienie="WCAG 2.4.4"),
-        FocusStep(krok="2", obszar_strony="Glowna tresc",
+        FocusStep(krok="2", obszar_strony="Główna treść",
                   element="Przycisk: Wyslij", uzasadnienie="WCAG 4.1.2"),
     ]
 
@@ -82,22 +82,22 @@ class TestWorkbookStructure:
 
     def test_focus_sheet_present_when_steps_given(self):
         wb = make_workbook([make_page()], focus_steps=make_focus_steps())
-        assert "Kolejnosc fokusa" in wb.sheetnames
+        assert "Kolejność fokusa" in wb.sheetnames
 
     def test_focus_sheet_absent_when_none(self):
         wb = make_workbook([make_page()], focus_steps=None)
-        assert "Kolejnosc fokusa" not in wb.sheetnames
+        assert "Kolejność fokusa" not in wb.sheetnames
 
     def test_focus_sheet_present_when_empty_list(self):
         wb = make_workbook([make_page()], focus_steps=[])
-        assert "Kolejnosc fokusa" in wb.sheetnames
+        assert "Kolejność fokusa" in wb.sheetnames
 
     def test_sheet_order_analysis_focus_legend(self):
         wb = make_workbook([make_page(sheet_name="Analiza")],
                            focus_steps=make_focus_steps())
         names = wb.sheetnames
-        assert names.index("Analiza") < names.index("Kolejnosc fokusa")
-        assert names.index("Kolejnosc fokusa") < names.index("Legenda")
+        assert names.index("Analiza") < names.index("Kolejność fokusa")
+        assert names.index("Kolejność fokusa") < names.index("Legenda")
 
     def test_multiple_analysis_sheets(self):
         pages = [make_page(sheet_name="Strona 1"), make_page(sheet_name="Strona 2")]
@@ -162,7 +162,7 @@ class TestAnalysisSheetStructure:
 
     def test_data_starts_at_row4(self):
         page = make_page(issues=[
-            Issue(id="i1", wcag_criterion="1.1.1 Tresc", severity="critical",
+            Issue(id="i1", wcag_criterion="1.1.1 Treść", severity="critical",
                   description="Opis", recommendation="Naprawa",
                   affected_elements=[])
         ])
@@ -179,7 +179,7 @@ class TestAnalysisSheetStructure:
 class TestColors:
     @pytest.mark.parametrize("status,hex_color", list(STATUS_COLORS.items()))
     def test_status_color_in_col_B(self, status, hex_color):
-        issues = [Issue(id="i1", wcag_criterion="1.1.1 Tresc",
+        issues = [Issue(id="i1", wcag_criterion="1.1.1 Treść",
                         severity="critical" if status == "KRYTYCZNE" else "major",
                         description="D", recommendation="R", affected_elements=[])]
         page = IssueMapper().map_page(issues=issues, sheet_name="T", prefix="T")
@@ -188,14 +188,14 @@ class TestColors:
         # Znajdz wiersz z danych (pomijamy separatory)
         for row in ws.iter_rows(min_row=4):
             b_cell = row[1]  # kolumna B (index 1)
-            if b_cell.value in ("KRYTYCZNE", "NOWE", "WSPOLNE", "OK"):
+            if b_cell.value in ("KRYTYCZNE", "NOWE", "WSPÓLNE", "OK"):
                 if b_cell.value == status:
                     fill_hex = cell_fill_hex(b_cell)
                     assert fill_hex.upper() == hex_color.upper()
                     break
 
     def test_level_A_color_in_col_F(self):
-        issues = [Issue(id="i1", wcag_criterion="1.1.1 Tresc",
+        issues = [Issue(id="i1", wcag_criterion="1.1.1 Treść",
                         severity="critical", description="D",
                         recommendation="R", affected_elements=[])]
         page = IssueMapper().map_page(issues=issues, sheet_name="T", prefix="T")
@@ -227,7 +227,7 @@ class TestColors:
 
 class TestCodeFonts:
     def test_column_J_uses_consolas(self):
-        issues = [Issue(id="i1", wcag_criterion="1.1.1 Tresc", severity="critical",
+        issues = [Issue(id="i1", wcag_criterion="1.1.1 Treść", severity="critical",
                         description="D", recommendation="R",
                         affected_elements=[AffectedElement(tag="img",
                             html_snippet="<img src='x'>", html_after="")])]
@@ -241,7 +241,7 @@ class TestCodeFonts:
                 break
 
     def test_column_K_uses_consolas(self):
-        issues = [Issue(id="i1", wcag_criterion="1.1.1 Tresc", severity="critical",
+        issues = [Issue(id="i1", wcag_criterion="1.1.1 Treść", severity="critical",
                         description="D", recommendation="R",
                         affected_elements=[AffectedElement(tag="img",
                             html_snippet="<img>", html_after='<img alt="ok">')])]
@@ -299,32 +299,32 @@ class TestSeparatorRows:
 class TestFocusOrderSheet:
     def test_title_row(self):
         wb = make_workbook([make_page()], focus_steps=make_focus_steps())
-        ws = wb["Kolejnosc fokusa"]
+        ws = wb["Kolejność fokusa"]
         assert ws["A1"].value is not None
         assert "fokusa" in ws["A1"].value.lower()
 
     def test_headers_row3(self):
         wb = make_workbook([make_page()], focus_steps=make_focus_steps())
-        ws = wb["Kolejnosc fokusa"]
+        ws = wb["Kolejność fokusa"]
         for col_idx, expected in enumerate(FOCUS_COLUMN_HEADERS, 1):
             assert ws.cell(row=3, column=col_idx).value == expected
 
     def test_exactly_4_columns(self):
         wb = make_workbook([make_page()], focus_steps=make_focus_steps())
-        ws = wb["Kolejnosc fokusa"]
+        ws = wb["Kolejność fokusa"]
         used = {c.column for row in ws.iter_rows(min_row=3, max_row=3) for c in row if c.value}
         assert len(used) == 4
 
     def test_pre_step_in_data(self):
         wb = make_workbook([make_page()], focus_steps=make_focus_steps())
-        ws = wb["Kolejnosc fokusa"]
+        ws = wb["Kolejność fokusa"]
         pre_cells = [ws.cell(row=r, column=1).value
                      for r in range(4, ws.max_row + 1)]
         assert "Pre" in pre_cells
 
     def test_step_numbers_present(self):
         wb = make_workbook([make_page()], focus_steps=make_focus_steps())
-        ws = wb["Kolejnosc fokusa"]
+        ws = wb["Kolejność fokusa"]
         values = [ws.cell(row=r, column=1).value
                   for r in range(4, ws.max_row + 1)]
         assert "1" in values
@@ -332,19 +332,19 @@ class TestFocusOrderSheet:
 
     def test_empty_steps_shows_placeholder(self):
         wb = make_workbook([make_page()], focus_steps=[])
-        ws = wb["Kolejnosc fokusa"]
+        ws = wb["Kolejność fokusa"]
         all_values = [ws.cell(row=r, column=1).value for r in range(1, ws.max_row + 1)]
         assert any(v and "Brak danych" in str(v) for v in all_values)
 
     def test_freeze_panes(self):
         wb = make_workbook([make_page()], focus_steps=make_focus_steps())
-        ws = wb["Kolejnosc fokusa"]
+        ws = wb["Kolejność fokusa"]
         assert ws.freeze_panes == "A4"
 
     def test_row_count_matches_steps(self):
         steps = make_focus_steps()
         wb = make_workbook([make_page()], focus_steps=steps)
-        ws = wb["Kolejnosc fokusa"]
+        ws = wb["Kolejność fokusa"]
         # 3 naglowki + 1 separator + len(steps) wierszy danych
         assert ws.max_row == 3 + 1 + len(steps)
 
@@ -364,7 +364,7 @@ class TestLegendSheet:
         wb = make_workbook([make_page()])
         ws = wb["Legenda"]
         all_values = [ws.cell(row=r, column=1).value for r in range(1, ws.max_row + 1)]
-        for status in ("KRYTYCZNE", "NOWE", "WSPOLNE", "OK"):
+        for status in ("KRYTYCZNE", "NOWE", "WSPÓLNE", "OK"):
             assert any(status in str(v) for v in all_values if v)
 
     def test_legend_has_level_entries(self):

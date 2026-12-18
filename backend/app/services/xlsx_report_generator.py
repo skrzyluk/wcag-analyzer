@@ -1,12 +1,12 @@
 """
 xlsx_report_generator.py - Budowanie pliku .xlsx z wynikami audytu WCAG 2.1 AA.
 
-Implementacja zgodna ze specyfikacja INSTRUKCJA_RAPORT_XLSX.md (wzor 1:1
-z pliku Audyt_WCAG_2_1_AA_PRZYKLAD.xlsx).
+Implementacja zgodna ze specyfikacja INSTRUKCJA_RAPORT_XLSX.md (wzór 1:1
+z pliku Audyt_WCAG_2_1_AA_PRZYKŁAD.xlsx).
 
 Struktura skoroszytu:
-  1..N  arkusze "tabela naruszen" (jeden na audytowana podstrone)
-  N+1   arkusz "Kolejnosc fokusa" (opcjonalny)
+  1..N  arkusze "tabela naruszeń" (jeden na audytowana podstronę)
+  N+1   arkusz "Kolejność fokusa" (opcjonalny)
   N+2   arkusz "Legenda" (statyczny boilerplate)
 """
 
@@ -41,7 +41,7 @@ C_BORDER       = "CCCCCC"   # cienkie obramowanie
 STATUS_COLORS = {
     "KRYTYCZNE": "F4B084",
     "NOWE":      "E2EFDA",
-    "WSPOLNE":   "FFF2CC",
+    "WSPÓLNE":   "FFF2CC",
     "OK":        "C6EFCE",
 }
 
@@ -108,18 +108,18 @@ LEGEND_BLOCKS = [
         "header": ("Status wiersza", "Kolor", "Znaczenie"),
         "rows": [
             ("KRYTYCZNE", STATUS_COLORS["KRYTYCZNE"],
-             "Problem o bardzo wysokim wplywie na uzytkownikow. Wymaga "
-             "natychmiastowej naprawy — czesto blokuje funkcjonalnosc dla "
-             "uzytkownikow czytnikow ekranu lub klawiatury."),
+             "Problem o bardzo wysokim wpływie na użytkowników. Wymaga "
+             "natychmiastowej naprawy — często blokuje funkcjonalność dla "
+             "użytkowników czytników ekranu lub klawiatury."),
             ("NOWE", STATUS_COLORS["NOWE"],
              "Problem wykryty przy analizie konkretnej podstrony lub komponentu. "
              "Specyficzny dla danego obszaru aplikacji."),
-            ("WSPOLNE", STATUS_COLORS["WSPOLNE"],
-             "Problem wystepujacy na wielu podstronach. Przy naprawie wystarczy "
-             "zmienic jedno miejsce (np. szablon), aby rozwiazac go wszedzie."),
+            ("WSPÓLNE", STATUS_COLORS["WSPÓLNE"],
+             "Problem występujący na wielu podstronach. Przy naprawie wystarczy "
+             "zmienić jedno miejsce (np. szablon), aby rozwiązać go wszędzie."),
             ("OK", STATUS_COLORS["OK"],
              "Element zaimplementowany zgodnie ze standardem — warty "
-             "udokumentowania jako wzorzec do nasladowania."),
+             "udokumentowania jako wzorzec do naśladowania."),
         ],
     },
     {
@@ -127,47 +127,47 @@ LEGEND_BLOCKS = [
         "header": ("Poziom WCAG", "Kolor", "Znaczenie"),
         "rows": [
             ("A", LEVEL_COLORS["A"],
-             "Najnizszy poziom zgodnosci. Kryteria absolutnie konieczne — ich "
-             "naruszenie czyni tresc niedostepna dla duzych grup uzytkownikow."),
+             "Najniższy poziom zgodności. Kryteria absolutnie konieczne — ich "
+             "naruszenie czyni treść niedostępna dla dużych grup użytkowników."),
             ("AA", LEVEL_COLORS["AA"],
-             "Sredni poziom, standard dla sektora publicznego. Polska ustawa o "
-             "dostepnosci cyfrowej wymaga zgodnosci z WCAG 2.1 AA."),
+             "Średni poziom, standard dla sektora publicznego. Polska ustawa o "
+             "dostępności cyfrowej wymaga zgodności z WCAG 2.1 AA."),
             ("AAA", LEVEL_COLORS["AAA"],
-             "Najwyzszy poziom, czesto niemozliwy do osiagniecia w calosci. "
-             "Oznaczamy wylacznie gdy kryterium jest istotne kontekstowo."),
+             "Najwyższy poziom, często niemożliwy do osiągnięcia w całości. "
+             "Oznaczamy wyłącznie gdy kryterium jest istotne kontekstowo."),
         ],
     },
     {
         "kind": "plain",
-        "header": ("Kolumna raportu", "Dla kogo", "Zawartosc"),
+        "header": ("Kolumna raportu", "Dla kogo", "Zawartość"),
         "rows": [
             ("ID", "Audytor / PM",
              "Unikalny identyfikator wiersza problemu. Format: "
              "{PREFIKS}-R{runda}-{nr}, np. KPLT-R1-001. R1 = naruszenia "
              "poziomu A, R2 = naruszenia poziomu AA."),
             ("Status", "Audytor",
-             "Typ problemu: KRYTYCZNE / NOWE / WSPOLNE / OK. Pozwala szybko "
-             "filtrowac priorytety."),
+             "Typ problemu: KRYTYCZNE / NOWE / WSPÓLNE / OK. Pozwala szybko "
+             "filtrować priorytety."),
             ("Obszar", "Audytor / PM",
-             "Jedna z 4 zasad WCAG: Postrzegalnosc / Funkcjonalnosc / "
-             "Zrozumialosc / Solidnosc."),
+             "Jedna z 4 zasad WCAG: Postrzegalność / Funkcjonalność / "
+             "Zrozumiałość / Solidność."),
             ("Element", "Analityk / Tester",
-             "Konkretny element interfejsu, ktorego dotyczy problem — z "
+             "Konkretny element interfejsu, którego dotyczy problem — z "
              "informacja o podstronie."),
             ("Kryterium", "Audytor / Ekspert WCAG",
-             "Numer i nazwa kryterium sukcesu wg WCAG 2.1. Uzywane do mapowania "
+             "Numer i nazwa kryterium sukcesu wg WCAG 2.1. Używane do mapowania "
              "na wymagania prawne."),
             ("Poziom", "Audytor / PM",
-             "A / AA / AAA. Poziom zgodnosci wedlug WCAG 2.1."),
+             "A / AA / AAA. Poziom zgodności według WCAG 2.1."),
             ("Opis ze standardu", "Analityk / PM",
-             "Oficjalne brzmienie kryterium sukcesu (tlumaczenie robocze). "
-             "Pozwala zrozumiec intencje standardu."),
+             "Oficjalne brzmienie kryterium sukcesu (tłumaczenie robocze). "
+             "Pozwala zrozumieć intencje standardu."),
             ("Problem", "Analityk / Tester",
-             "Wyjasnienie problemu: co sie dzieje, dlaczego to blad, kogo "
-             "dotyczy, jakie sa skutki."),
+             "Wyjaśnienie problemu: co się dzieje, dlaczego to błąd, kogo "
+             "dotyczy, jakie są skutki."),
             ("Naprawa", "Programista",
              "Konkretne instrukcje naprawy — krok po kroku, z odniesieniem do "
-             "atrybutow HTML/ARIA, klas CSS lub wzorcow WAI-ARIA."),
+             "atrybutów HTML/ARIA, klas CSS lub wzorców WAI-ARIA."),
             ("Fragment kodu", "Programista",
              "Aktualna, problematyczna implementacja (czcionka Consolas)."),
             ("Fragment kodu do zmiany", "Programista",
@@ -176,13 +176,13 @@ LEGEND_BLOCKS = [
     },
     {
         "kind": "plain",
-        "header": ("Inne skroty", "Dla kogo", "Zawartosc"),
+        "header": ("Inne skróty", "Dla kogo", "Zawartość"),
         "rows": [
-            ("Uzytkownik AT", "Wszyscy",
-             "AT = Assistive Technology (technologia wspomagajaca). Uzytkownik AT "
-             "to osoba korzystajaca z narzedzi dostepnosci: czytnik ekranu "
-             "(NVDA, JAWS, VoiceOver), klawiatura jako jedyne urzadzenie wejscia, "
-             "wyswietlacz brajlowski, powiekszanie ekranu, sterowanie glosem."),
+            ("Użytkownik AT", "Wszyscy",
+             "AT = Assistive Technology (technologia wspomagająca). Użytkownik AT "
+             "to osoba korzystająca z narzędzi dostępności: czytnik ekranu "
+             "(NVDA, JAWS, VoiceOver), klawiatura jako jedyne urządzenie wejścia, "
+             "wyświetlacz brajlowski, powiększanie ekranu, sterowanie głosem."),
         ],
     },
 ]
@@ -356,11 +356,11 @@ class XLSXReportGenerator:
     # ------------------------------------------------------------------
 
     def _create_focus_order_sheet(self, steps: list[FocusStep]) -> None:
-        ws = self.wb.create_sheet(title="Kolejnosc fokusa")
+        ws = self.wb.create_sheet(title="Kolejność fokusa")
 
         ws.merge_cells("A1:D1")
         c = ws["A1"]
-        c.value = "Rekomendowana kolejnosc przelaczania fokusa (klawisz Tab)"
+        c.value = "Rekomendowana kolejność przełączania fokusa (klawisz Tab)"
         c.font      = _font(bold=True, color=C_HEADER_FG, size=12)
         c.fill      = _fill(C_HEADER_BG)
         c.alignment = _align(wrap=True, horizontal="left", vertical="center")
@@ -369,9 +369,9 @@ class XLSXReportGenerator:
         ws.merge_cells("A2:D2")
         c = ws["A2"]
         c.value = (
-            "Rekomendacja oparta na strukturze DOM i semantyce HTML. Kolejnosc "
-            "powinna byc logiczna i zgodna z ukladem wizualnym — WCAG 2.4.3 (A) "
-            "oraz 2.4.1 (Mozliwosc pominiecia blokow)."
+            "Rekomendacja oparta na strukturze DOM i semantyce HTML. Kolejność "
+            "powinna być logiczna i zgodna z układem wizualnym — WCAG 2.4.3 (A) "
+            "oraz 2.4.1 (Możliwość pominięcia bloków)."
         )
         c.font      = _font(bold=True)
         c.fill      = _fill(C_DESC_BG)
@@ -393,7 +393,7 @@ class XLSXReportGenerator:
         if steps:
             # Separator sekcji
             ws.merge_cells(f"A{row_num}:D{row_num}")
-            c = ws.cell(row=row_num, column=1, value="── KOLEJNOSC FOKUSA ──")
+            c = ws.cell(row=row_num, column=1, value="── KOLEJNOŚĆ FOKUSA ──")
             c.font      = _font(bold=True, italic=True, color=C_SEPARATOR_FG)
             c.fill      = _fill(C_SEPARATOR_BG)
             c.alignment = _align(wrap=False, horizontal="left", vertical="center")

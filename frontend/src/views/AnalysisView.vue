@@ -1,37 +1,8 @@
 <template>
-  <!--
-    AnalysisView.vue — Widok analizy MHTML
-    WCAG 2.1 AA:
-      ✅ 1.3.1  — Semantyczna struktura (main, sections, h1/h2)
-      ✅ 2.4.6  — Opisowe nagłówki dla każdego stanu widoku
-      ✅ 3.3.1  — Komunikaty błędów z role="alert"
-      ✅ 4.1.3  — aria-live="polite" dla statusu postępu
-      ✅ 4.1.2  — aria-busy na kontenerze podczas ładowania
-  -->
-  <main
+  <div
     class="analysis-view"
     :aria-busy="isLoading ? 'true' : undefined"
   >
-
-    <!--
-      DEV STATUS BAR — widoczny bez DevTools (wewnątrz main = jeden root = Transition działa).
-      Można usunąć po potwierdzeniu że flow działa poprawnie.
-    -->
-    <div
-      v-if="isLoading || hasError"
-      class="dev-status-bar"
-      :class="hasError ? 'dev-status-bar--error' : 'dev-status-bar--loading'"
-      role="status"
-      aria-live="polite"
-    >
-      <span v-if="isLoading">
-        ⏳ <strong>{{ loadingStepLabel }}</strong>
-        <span v-if="analysisProgress > 0"> — {{ analysisProgress }}%</span>
-      </span>
-      <span v-else-if="hasError">
-        ❌ <strong>Błąd:</strong> {{ error }}
-      </span>
-    </div>
 
     <!-- ====================================================
          STAN 1: BRAK PLIKU — upload + ewentualny raport
@@ -42,14 +13,8 @@
       <section class="upload-section" aria-labelledby="upload-title">
         <header class="upload-section__header">
           <h1 id="upload-title" class="upload-section__title">
-            {{ isLoading ? 'Analiza w toku…' : 'Nowa Analiza' }}
+            {{ isLoading ? 'Analiza w toku…' : 'Nowa analiza' }}
           </h1>
-          <p class="upload-section__subtitle">
-            {{ isLoading
-              ? `${loadingStep || 'Przetwarzanie pliku — proszę czekać.'}`
-              : 'Wgraj plik .mhtml, aby rozpocząć weryfikację WCAG 2.1 AA.'
-            }}
-          </p>
         </header>
 
         <!-- FileUploader — wyłączony podczas analizy -->
@@ -152,7 +117,7 @@
         <Button
           variant="ghost"
           size="sm"
-          :aria-label="`Wróć do uploadu i wykonaj nową analizę`"
+          aria-label="Wróć i wykonaj nową analizę"
           @click="handleNewAnalysis"
         >
           <template #icon-start>
@@ -160,56 +125,31 @@
               <path d="M9 2L4 7l5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </template>
-          Nowa Analiza
+          Nowa analiza
         </Button>
 
-        <span class="report-nav__filename" aria-label="Analizowany plik">
-          {{ currentReport.filename }}
-        </span>
+        <ExportButton
+          :analysis-id="currentReport.id || currentReport.analysis_id || 'mock'"
+          :filename="currentReport.filename || 'raport-wcag'"
+          @export-start="onExportStart"
+          @export-success="onExportSuccess"
+          @export-error="onExportError"
+        />
       </nav>
 
-      <!-- Fallback gdy ReportViewer crashuje (onErrorCaptured) -->
-      <div v-if="childError" style="padding:20px;background:#fef2f2;border:2px solid #dc2626;border-radius:8px;color:#991b1b;font-size:14px;">
-        <strong>⚠️ Błąd renderowania raportu:</strong> {{ childError }}<br>
-        <small>Sprawdź konsolę F12 → Console po szczegóły.</small>
-      </div>
-
-      <!-- Szybki podgląd danych (widoczny zawsze gdy jest raport — do diagnostyki) -->
-      <div style="padding:12px 16px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;font-size:13px;color:#166534;margin-bottom:8px;">
-        ✅ Raport gotowy: <strong>{{ currentReport.filename }}</strong> —
-        zgodność: <strong>{{ currentReport.summary?.compliance_percentage }}%</strong> —
-        problemów: <strong>{{ currentReport.issues?.length ?? 0 }}</strong>
+      <div v-if="childError" class="render-error" role="alert">
+        Nie udało się wyświetlić raportu: {{ childError }}
       </div>
 
       <!-- ReportViewer — główny widok raportu -->
       <ReportViewer
         v-if="!childError"
         :report="currentReport"
-        @export="handleExport"
       />
 
-      <!-- Akcje raportu (duplikat dla wygody — na dole) -->
-      <footer class="report-actions" aria-label="Akcje raportu">
-        <Button
-          variant="secondary"
-          @click="handleNewAnalysis"
-        >
-          Nowa Analiza
-        </Button>
-
-        <div class="report-actions__export">
-          <ExportButton
-            :analysis-id="currentReport.id || currentReport.analysis_id || 'mock'"
-            :filename="currentReport.filename || 'raport-wcag'"
-            @export-start="onExportStart"
-            @export-success="onExportSuccess"
-            @export-error="onExportError"
-          />
-        </div>
-      </footer>
     </div>
 
-  </main>
+  </div>
 </template>
 
 <script setup>
@@ -223,7 +163,7 @@
  *
  * Integruje się z analysisStore przez Pinia.
  */
-import { ref, computed, watch, onErrorCaptured } from 'vue'
+import { ref, computed, onErrorCaptured } from 'vue'
 import { useAnalysisStore }     from '@/stores/analysisStore'
 import FileUploader             from '@/components/forms/FileUploader.vue'
 import ReportViewer             from '@/components/results/ReportViewer.vue'
@@ -238,11 +178,6 @@ import ExportButton             from '@/components/results/ExportButton.vue'
 const analysisStore  = useAnalysisStore()
 
 const currentReport  = computed(() => analysisStore.currentAnalysis)
-
-// ── Debug: śledź zmianę raportu ────────────────────────────────
-watch(currentReport, (val) => {
-  console.log('[AnalysisView] currentReport changed →', val ? `OK (${val.filename})` : 'null')
-}, { immediate: true })
 
 // ── Łap błędy z komponentów potomnych (np. ReportViewer) ───────
 const childError = ref(null)
@@ -340,16 +275,6 @@ const startAnalysis = async () => {
   console.log('[AnalysisView] Wynik analizy:', result ? 'OK' : 'BŁĄD', analysisStore.error || '')
 }
 
-/** Czytelna nazwa bieżącego kroku dla paska statusu */
-const loadingStepLabel = computed(() => {
-  const map = {
-    upload:  'Przesyłanie pliku do serwera…',
-    analyze: 'Analiza WCAG w toku…',
-    fetch:   'Pobieranie raportu…',
-  }
-  return map[loadingStep.value] || 'Przetwarzanie…'
-})
-
 /** Szacowany czas (uproszczony — 2% = ~1s, max 60s) */
 const estimatedSeconds = computed(() => {
   const pct = analysisProgress.value
@@ -417,10 +342,6 @@ const onExportError = (format, err) => {
   console.error(`[AnalysisView] Export error (${format}):`, err)
 }
 
-// Zachowane dla @export emit z ReportViewer (deleguje do ExportButton)
-const handleExport = (format) => {
-  console.info('[AnalysisView] handleExport delegated:', format)
-}
 </script>
 
 <style scoped>
@@ -460,13 +381,6 @@ const handleExport = (format) => {
   font-size: var(--font-size-2xl);
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
-}
-
-.upload-section__subtitle {
-  margin: 0;
-  font-size: var(--font-size-base);
-  color: var(--color-text-secondary);
-  line-height: var(--line-height-normal);
 }
 
 .upload-section__uploader {
@@ -628,38 +542,27 @@ const handleExport = (format) => {
 .report-nav {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--spacing-md);
   padding-bottom: var(--spacing-md);
   border-bottom: 1px solid var(--color-border-light);
   flex-wrap: wrap;
 }
 
-.report-nav__filename {
+/* eksport stoi przy prawej krawędzi — menu otwiera się w lewo */
+.report-nav :deep(.export-btn__menu) {
+  left: auto;
+  right: 0;
+}
+
+.render-error {
+  padding: var(--spacing-md);
+  border: 1px solid var(--color-error);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--color-error-light);
+  color: var(--color-text-primary);
   font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-secondary);
-  font-family: var(--font-family-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 40ch;
-}
-
-/* Akcje stopki raportu */
-.report-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-md);
-  flex-wrap: wrap;
-  padding-top: var(--spacing-lg);
-  border-top: 1px solid var(--color-border-light);
-}
-
-.report-actions__export {
-  display: flex;
-  gap: var(--spacing-sm);
-  flex-wrap: wrap;
 }
 
 /* ============================================================
@@ -694,19 +597,6 @@ const handleExport = (format) => {
   .upload-section__actions {
     flex-direction: column;
   }
-
-  .report-actions {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .report-actions__export {
-    flex-direction: column;
-  }
-
-  .report-nav__filename {
-    max-width: 20ch;
-  }
 }
 
 /* ============================================================
@@ -720,30 +610,4 @@ const handleExport = (format) => {
   }
 }
 
-/* ============================================================
-   DEV STATUS BAR — diagnostyczny pasek stanu (można usunąć po debugowaniu)
-============================================================ */
-
-.dev-status-bar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px var(--spacing-md);
-  margin-bottom: var(--spacing-lg);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  gap: var(--spacing-xs);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-}
-
-.dev-status-bar--loading {
-  background-color: #1e40af;   /* ciemny niebieski — kontrast na biały tekst 7:1 */
-  color: #ffffff;
-}
-
-.dev-status-bar--error {
-  background-color: #991b1b;   /* ciemny czerwony — kontrast na biały tekst 7:1 */
-  color: #ffffff;
-}
 </style>

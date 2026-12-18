@@ -1,15 +1,4 @@
 <template>
-  <!--
-    App.vue — Root komponent z globalnym layoutem
-    WCAG 2.1 AA:
-      ✅ 2.4.1  — Skip link (pomijanie nawigacji)
-      ✅ 2.4.2  — Unikalny tytuł strony (router.beforeEach)
-      ✅ 2.4.5  — Wiele dróg nawigacji (nav + skip-link)
-      ✅ 1.4.3  — Kontrast linków na tle primary >= 4.5:1
-      ✅ 2.4.7  — Focus visible na wszystkich elementach interaktywnych
-      ✅ 4.1.2  — aria-label na <nav>, aria-current="page" na aktywnym linku
-  -->
-
   <!-- Skip navigation link — WCAG 2.4.1 -->
   <a href="#main-content" class="skip-link">Przejdź do głównej treści</a>
 
@@ -44,14 +33,14 @@
             class="app-header__logo-icon"
             aria-hidden="true"
             focusable="false"
-            width="32"
-            height="32"
+            width="28"
+            height="28"
             viewBox="0 0 32 32"
             fill="none"
           >
-            <rect width="32" height="32" rx="8" fill="white" fill-opacity="0.2"/>
-            <circle cx="16" cy="16" r="7" stroke="white" stroke-width="2.5" fill="none"/>
-            <path d="M16 10v6M16 18v2" stroke="white" stroke-width="2" stroke-linecap="round"/>
+            <rect width="32" height="32" rx="8" fill="var(--color-primary)"/>
+            <circle cx="16" cy="16" r="7" stroke="var(--color-text-inverse)" stroke-width="2.5" fill="none"/>
+            <path d="M16 10v6M16 18v2" stroke="var(--color-text-inverse)" stroke-width="2" stroke-linecap="round"/>
           </svg>
           <span class="app-header__logo-text">WCAG Analyzer</span>
         </router-link>
@@ -82,6 +71,24 @@
           </ul>
         </nav>
 
+        <button
+          type="button"
+          class="theme-toggle"
+          :aria-pressed="ui.darkMode ? 'true' : 'false'"
+          :title="ui.darkMode ? 'Jasny motyw' : 'Ciemny motyw'"
+          @click="ui.toggleDarkMode"
+        >
+          <span class="sr-only">Ciemny motyw</span>
+          <!-- księżyc w jasnym motywie, słońce w ciemnym -->
+          <svg v-if="!ui.darkMode" aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          </svg>
+          <svg v-else aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2"/>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+
       </div>
     </header>
 
@@ -106,10 +113,12 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAnalysisStore } from '@/stores/analysisStore'
+import { useUiStore } from '@/stores/uiStore'
 
 /** Reaktywny obiekt bieżącej trasy — używany do aria-current i klas aktywnych */
 const route = useRoute()
 const analysisStore = useAnalysisStore()
+const ui = useUiStore()
 
 /** Czy backend jest niedostępny */
 const backendOffline = ref(false)
@@ -128,7 +137,11 @@ const checkBackend = async () => {
   }
 }
 
-onMounted(checkBackend)
+onMounted(() => {
+  checkBackend()
+  if (window.pywebview?.api) ui.loadSavedTheme()
+  else window.addEventListener('pywebviewready', ui.loadSavedTheme, { once: true })
+})
 </script>
 
 <style scoped>
@@ -179,67 +192,53 @@ main:focus { outline: none; }
 }
 
 /* ============================================================
-   HEADER
+   HEADER — neutralne tło, działa w obu motywach
 ============================================================ */
 
 .app-header {
-  background-color: var(--color-primary);
-  color: var(--color-text-inverse);
   position: sticky;
   top: 0;
   z-index: var(--z-sticky);
-  box-shadow: var(--shadow-md);
+  background-color: var(--color-background);
+  border-bottom: 1px solid var(--color-border-light);
 }
 
 .app-header__inner {
   max-width: var(--layout-max-width);
   margin: 0 auto;
   padding: 0 var(--spacing-lg);
-  height: var(--layout-header-height);
-
+  height: 56px;
   display: flex;
   align-items: center;
   gap: var(--spacing-xl);
 }
 
-/* ============================================================
-   LOGO
-============================================================ */
-
 .app-header__logo {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
-  text-decoration: none;
-  color: var(--color-text-inverse);
   flex-shrink: 0;
+  color: var(--color-text-primary);
+  text-decoration: none;
 }
+.app-header__logo:visited,
+.app-header__logo:hover { color: var(--color-text-primary); }
 
 .app-header__logo:focus-visible {
-  outline: 3px solid var(--color-text-inverse);
+  outline: var(--focus-outline);
   outline-offset: 4px;
   border-radius: var(--radius-sm);
 }
 
-.app-header__logo-icon {
-  flex-shrink: 0;
-}
+.app-header__logo-icon { flex-shrink: 0; }
 
 .app-header__logo-text {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
-  /* Kontrast biały na primary: 9.5:1 ✅ */
 }
 
-/* ============================================================
-   NAV
-   Linki: biały (#fff) na --color-primary (#0066cc) = 9.5:1 ✅
-============================================================ */
-
-.app-nav {
-  flex: 1;
-}
+.app-nav { flex: 1; }
 
 .app-nav__list {
   list-style: none;
@@ -249,41 +248,62 @@ main:focus { outline: none; }
   gap: var(--spacing-xs);
 }
 
-.app-nav__link {
+.app-nav__link,
+.app-nav__link:visited {
   display: inline-flex;
   align-items: center;
   padding: var(--spacing-xs) var(--spacing-md);
   border-radius: var(--radius-md);
-
-  color: var(--color-text-inverse);
+  color: var(--color-text-secondary);
   text-decoration: none;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-
-  opacity: 0.85;
-  transition:
-    opacity          var(--transition-fast),
-    background-color var(--transition-fast);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .app-nav__link:hover {
-  opacity: 1;
-  background-color: rgba(255, 255, 255, 0.15);
+  color: var(--color-text-primary);
+  background-color: var(--color-background-alt);
 }
 
-/* Aktywny link — WCAG aria-current="page" */
+/* aktywny: kolor + tło, nie tylko kolor (WCAG 1.4.1) */
 .app-nav__link--active,
-.app-nav__link.router-link-exact-active {
-  opacity: 1;
-  background-color: rgba(255, 255, 255, 0.2);
+.app-nav__link--active:visited {
+  color: var(--color-primary);
+  background-color: var(--color-primary-light);
   font-weight: var(--font-weight-semibold);
 }
 
-/* Focus visible — biały outline na tle primary ✅ */
 .app-nav__link:focus-visible {
-  outline: 3px solid var(--color-text-inverse);
+  outline: var(--focus-outline);
   outline-offset: 2px;
-  opacity: 1;
+}
+
+/* Przełącznik motywu */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.theme-toggle:hover {
+  color: var(--color-text-primary);
+  background-color: var(--color-background-alt);
+}
+
+.theme-toggle:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: 2px;
 }
 
 /* ============================================================
@@ -317,10 +337,6 @@ main:focus { outline: none; }
   .app-header__inner {
     padding: 0 var(--spacing-md);
     gap: var(--spacing-md);
-  }
-
-  .app-header__logo-text {
-    font-size: var(--font-size-base);
   }
 
   .app-nav__link {
@@ -365,5 +381,5 @@ main:focus { outline: none; }
 }
 
 .backend-banner__retry:hover { background: rgba(255,255,255,0.4); }
-.backend-banner__retry:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.backend-banner__retry:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 </style>

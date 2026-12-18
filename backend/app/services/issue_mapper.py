@@ -1,5 +1,5 @@
 """
-issue_mapper.py - Mapowanie wynikow WCAGValidator na wiersze raportu Excel.
+issue_mapper.py - Mapowanie wyników WCAGValidator na wiersze raportu Excel.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import Literal
 from app.data.wcag_descriptions import WCAG_CRITERIA
 
 Severity = Literal["critical", "major", "minor", "warning"]
-Status   = Literal["KRYTYCZNE", "NOWE", "WSPOLNE", "OK"]
+Status   = Literal["KRYTYCZNE", "NOWE", "WSPÓLNE", "OK"]
 
 
 @dataclass
@@ -122,13 +122,13 @@ PAGE_PREFIXES: dict[str, str] = {
 
 def resolve_page_prefix(page_key: str, *, mapping: dict | None = None) -> str:
     """
-    Zwraca prefiks ID dla podstrony wg stalego mapowania (PAGE_PREFIXES).
+    Zwraca prefiks ID dla podstrony wg stałego mapowania (PAGE_PREFIXES).
 
-    Dopasowanie po fragmencie `page_key` (np. nazwa pliku, sciezka) —
+    Dopasowanie po fragmencie `page_key` (np. nazwa pliku, ścieżka) —
     case-insensitive. Gdy brak wpisu w mapowaniu, generowany jest
-    deterministyczny prefiks zastepczy z nazwy (aby auto-generowanie raportow
-    dla dowolnych plikow pozostalo odporne); takie podstrony nalezy docelowo
-    dopisac do PAGE_PREFIXES, by ID bylo trwale i jednoznaczne.
+    deterministyczny prefiks zastępczy z nazwy (aby auto-generowanie raportów
+    dla dowolnych plików pozostało odporne); takie podstrony należy docelowo
+    dopisać do PAGE_PREFIXES, by ID było trwale i jednoznaczne.
     """
     mapping = mapping if mapping is not None else PAGE_PREFIXES
     key = (page_key or "").lower()

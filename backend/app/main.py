@@ -5,10 +5,10 @@ Port: 8000
 Endpoints:
   GET  /api/health             - sprawdzenie stanu serwera
   POST /api/upload             - upload pojedynczego pliku MHTML
-  POST /api/upload-batch       - upload wielu plikow MHTML naraz
+  POST /api/upload-batch       - upload wielu plików MHTML naraz
   POST /api/audit-folder       - audyt folderu MHTML -> raport zbiorczy na Pulpicie
-  GET  /api/preloaded          - postep audytu folderu
-  POST /api/analyze/{id}       - uruchom analize WCAG
+  GET  /api/preloaded          - postęp audytu folderu
+  POST /api/analyze/{id}       - uruchom analizę WCAG
   GET  /api/status/{id}        - status analizy (polling)
   GET  /api/report/{id}        - pobierz raport
   GET  /api/export/{id}/{fmt}  - eksport HTML/PDF/JSON/XLSX
@@ -29,7 +29,7 @@ from app.report_generator import generate_html_report, generate_pdf_report
 
 app = FastAPI(
     title="WCAG 2.1 AA Analyzer API",
-    description="Lokalna analiza dostepnosci plikow MHTML",
+    description="Lokalna analiza dostępności plików MHTML",
     version="1.0.0-dev"
 )
 
@@ -71,12 +71,12 @@ def _combine_analysis_reports(analysis_ids: List[str]) -> dict:
         if not report or report.get("status") != "completed":
             raise HTTPException(
                 status_code=404,
-                detail=f"Raport {analysis_id} nie istnieje lub nie jest zakonczony."
+                detail=f"Raport {analysis_id} nie istnieje lub nie jest zakończony."
             )
         reports.append(report)
 
     if not reports:
-        raise HTTPException(status_code=400, detail="Brak raportow do polaczenia.")
+        raise HTTPException(status_code=400, detail="Brak raportów do połączenia.")
 
     combined_id = str(uuid.uuid4())
     combined_issues = []
@@ -121,7 +121,7 @@ def _combine_analysis_reports(analysis_ids: List[str]) -> dict:
     combined_report = {
         "analysis_id": combined_id,
         "file_id": None,
-        "filename": f"Raport zbiorczy - {len(reports)} plikow",
+        "filename": f"Raport zbiorczy - {len(reports)} plików",
         "status": "completed",
         "progress": 100,
         "analysis_date": datetime.datetime.utcnow().isoformat() + "Z",
@@ -135,7 +135,7 @@ def _combine_analysis_reports(analysis_ids: List[str]) -> dict:
 
 
 def _build_summary(issues: list) -> dict:
-    """Buduje slownik summary na podstawie listy Issue (dataclass lub dict)."""
+    """Buduje słownik summary na podstawie listy Issue (dataclass lub dict)."""
     WCAG_TOTAL_CHECKS = 50  # ~50 kryteriow WCAG 2.1 A+AA
 
     def _sev(issue):
@@ -164,7 +164,7 @@ def _build_summary(issues: list) -> dict:
 
 
 def _issue_to_dict(issue) -> dict:
-    """Konwertuje Issue dataclass do slownika kompatybilnego z API."""
+    """Konwertuje Issue dataclass do słownika kompatybilnego z API."""
     if isinstance(issue, dict):
         return issue
 
@@ -241,7 +241,7 @@ def _find_mhtml_files(src: Path) -> list[Path]:
 
 
 def _desktop_dir() -> Path:
-    """Pulpit uzytkownika — z rejestru, bo moze byc przeniesiony (np. do OneDrive)."""
+    """Pulpit użytkownika — z rejestru, bo może być przeniesiony (np. do OneDrive)."""
     try:
         import winreg
         with winreg.OpenKey(
@@ -254,7 +254,7 @@ def _desktop_dir() -> Path:
 
 
 def _new_output_dir() -> Path:
-    """Tworzy 'Wynik audytu RRRR-MM-DD' na Pulpicie; nie nadpisuje wczesniejszego audytu."""
+    """Tworzy 'Wynik audytu RRRR-MM-DD' na Pulpicie; nie nadpisuje wcześniejszego audytu."""
     base = _desktop_dir() / f"Wynik audytu {datetime.date.today().isoformat()}"
     out, n = base, 2
     while out.exists():
@@ -265,14 +265,14 @@ def _new_output_dir() -> Path:
 
 
 def _save_audit_summary(analysis_ids: list[str]) -> Path:
-    """Zapisuje jeden zbiorczy XLSX i jeden zbiorczy DOCX dla wszystkich ukonczonych analiz."""
+    """Zapisuje jeden zbiorczy XLSX i jeden zbiorczy DOCX dla wszystkich ukończonych analiz."""
     from app.services.issue_mapper import IssueMapper, resolve_page_prefix
     from app.services.xlsx_report_generator import XLSXReportGenerator
     from app.services.docx_report_generator import DOCXReportGenerator
 
     completed = [a for a in analysis_ids if _store.get(a, {}).get("status") == "completed"]
     if not completed:
-        raise RuntimeError("Zaden plik nie zostal poprawnie przeanalizowany.")
+        raise RuntimeError("Żaden plik nie został poprawnie przeanalizowany.")
 
     mapper, pages, used = IssueMapper(), [], set()
     for analysis_id in completed:
@@ -322,10 +322,10 @@ async def _audit_folder(src: Path, files: list[Path]) -> None:
         try:
             content = path.read_bytes()
         except OSError as exc:
-            _store[analysis_id].update(status="error", error_detail=f"Nie mozna odczytac: {exc}")
+            _store[analysis_id].update(status="error", error_detail=f"Nie można odczytać: {exc}")
             return
         if len(content) == 0 or len(content) > MAX_FILE_SIZE:
-            _store[analysis_id].update(status="error", error_detail="Plik pusty lub wiekszy niz 50 MB.")
+            _store[analysis_id].update(status="error", error_detail="Plik pusty lub większy niż 50 MB.")
             return
 
         file_id = str(uuid.uuid4())
@@ -344,7 +344,7 @@ async def _audit_folder(src: Path, files: list[Path]) -> None:
         print(f"[audyt] Zapisano raport zbiorczy: {out}")
     except Exception as exc:
         _audit_state["error"] = getattr(exc, "detail", None) or str(exc)
-        print(f"[audyt] Blad: {_audit_state['error']}")
+        print(f"[audyt] Błąd: {_audit_state['error']}")
     finally:
         _audit_state["running"] = False
 
@@ -378,7 +378,7 @@ async def upload_file(file: UploadFile = File(...)):
         size_mb = len(content) / 1024 / 1024
         raise HTTPException(
             status_code=413,
-            detail=f"Plik za duzy ({size_mb:.2f} MB). Maksimum: 50 MB."
+            detail=f"Plik za duży ({size_mb:.2f} MB). Maksimum: 50 MB."
         )
 
     _store[file_id] = {
@@ -399,12 +399,12 @@ async def upload_file(file: UploadFile = File(...)):
 @app.post("/api/upload-batch")
 async def upload_batch(files: List[UploadFile] = File(...)):
     if not files:
-        raise HTTPException(status_code=400, detail="Brak plikow w zadaniu.")
+        raise HTTPException(status_code=400, detail="Brak plików w zadaniu.")
 
     if len(files) > MAX_BATCH_FILES:
         raise HTTPException(
             status_code=400,
-            detail=f"Zbyt duzo plikow. Maksymalna liczba to {MAX_BATCH_FILES}."
+            detail=f"Zbyt dużo plików. Maksymalna liczba to {MAX_BATCH_FILES}."
         )
 
     results = []
@@ -414,7 +414,7 @@ async def upload_batch(files: List[UploadFile] = File(...)):
         ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
 
         if ext not in ("mhtml", "mht"):
-            results.append({"filename": filename, "error": "Nieprawidlowy format pliku. Dozwolone: .mhtml, .mht"})
+            results.append({"filename": filename, "error": "Nieprawidłowy format pliku. Dozwolone: .mhtml, .mht"})
             continue
 
         content = await upload.read()
@@ -425,7 +425,7 @@ async def upload_batch(files: List[UploadFile] = File(...)):
 
         if len(content) > MAX_FILE_SIZE:
             size_mb = len(content) / 1024 / 1024
-            results.append({"filename": filename, "error": f"Plik za duzy ({size_mb:.2f} MB). Maksimum: 50 MB."})
+            results.append({"filename": filename, "error": f"Plik za duży ({size_mb:.2f} MB). Maksimum: 50 MB."})
             continue
 
         file_id = str(uuid.uuid4())
@@ -442,7 +442,7 @@ async def upload_batch(files: List[UploadFile] = File(...)):
     if not successful:
         raise HTTPException(
             status_code=400,
-            detail={"message": "Zaden plik nie przeszedl walidacji.", "files": results}
+            detail={"message": "Żaden plik nie przeszedł walidacji.", "files": results}
         )
 
     return {"uploaded": len(successful), "total": len(results), "files": results}
@@ -472,7 +472,7 @@ async def analyze(file_id: str):
     if _store[analysis_id]["status"] == "error":
         raise HTTPException(
             status_code=500,
-            detail=f"Blad analizy WCAG: {_store[analysis_id].get('error_detail', '')}"
+            detail=f"Błąd analizy WCAG: {_store[analysis_id].get('error_detail', '')}"
         )
 
     return {"analysis_id": analysis_id, "status": "completed"}
@@ -484,20 +484,20 @@ async def analyze(file_id: str):
 
 @app.post("/api/audit-folder")
 async def audit_folder(payload: dict):
-    """Uruchamia w tle audyt wszystkich plikow MHTML ze wskazanego folderu."""
+    """Uruchamia w tle audyt wszystkich plików MHTML ze wskazanego folderu."""
     global _audit_task
     path = payload.get("path") if isinstance(payload, dict) else None
     if not isinstance(path, str) or not path.strip():
-        raise HTTPException(status_code=400, detail="Pole path musi byc sciezka do folderu.")
+        raise HTTPException(status_code=400, detail="Pole path musi być ścieżka do folderu.")
     src = Path(path)
     if not src.is_dir():
         raise HTTPException(status_code=400, detail=f"Folder nie istnieje: {path}")
     if _audit_state["running"]:
-        raise HTTPException(status_code=409, detail="Audyt juz trwa. Poczekaj na jego zakonczenie.")
+        raise HTTPException(status_code=409, detail="Audyt już trwa. Poczekaj na jego zakończenie.")
 
     files = _find_mhtml_files(src)
     if not files:
-        raise HTTPException(status_code=400, detail="W folderze nie ma plikow .mhtml ani .mht.")
+        raise HTTPException(status_code=400, detail="W folderze nie ma plików .mhtml ani .mht.")
 
     _preloaded_analyses.clear()
     _audit_state.update(running=True, output_dir=None, error=None)
@@ -507,7 +507,7 @@ async def audit_folder(payload: dict):
 
 @app.get("/api/preloaded")
 async def get_preloaded():
-    """Zwraca analizy biezacego audytu folderu i jego stan (running / output_dir / error)."""
+    """Zwraca analizy bieżącego audytu folderu i jego stan (running / output_dir / error)."""
     result = []
     for analysis_id in _preloaded_analyses:
         r = _store.get(analysis_id)
@@ -549,7 +549,7 @@ async def get_status(analysis_id: str):
 async def get_report(analysis_id: str):
     r = _store.get(analysis_id)
     if not r or r.get("status") != "completed":
-        raise HTTPException(status_code=404, detail="Raport niedostepny")
+        raise HTTPException(status_code=404, detail="Raport niedostępny")
     # Nie zwracamy surowego HTML do klienta (moze byc duzy)
     safe = {k: v for k, v in r.items() if k not in ("content", "parsed_html")}
     return safe
@@ -559,12 +559,12 @@ async def get_report(analysis_id: str):
 async def combine_reports(payload: dict):
     analysis_ids = payload.get("analysis_ids") if isinstance(payload, dict) else None
     if not isinstance(analysis_ids, list):
-        raise HTTPException(status_code=400, detail="Pole analysis_ids musi byc lista.")
+        raise HTTPException(status_code=400, detail="Pole analysis_ids musi być lista.")
     analysis_ids = [str(item) for item in analysis_ids if item]
     if len(analysis_ids) > MAX_BATCH_FILES:
         raise HTTPException(
             status_code=400,
-            detail=f"Mozna polaczyc maksymalnie {MAX_BATCH_FILES} raportow."
+            detail=f"Można połączyć maksymalnie {MAX_BATCH_FILES} raportów."
         )
     return _combine_analysis_reports(analysis_ids)
 
@@ -577,8 +577,8 @@ async def combine_reports(payload: dict):
 async def export_report(analysis_id: str, format: str):
     """
     Eksportuje raport z analizy WCAG jako:
-      - html  - Deklaracja dostepnosci (HTML, embedded CSS)
-      - pdf   - Deklaracja dostepnosci (PDF, ReportLab, A4)
+      - html  - Deklaracja dostępności (HTML, embedded CSS)
+      - pdf   - Deklaracja dostępności (PDF, ReportLab, A4)
       - json  - Surowe dane analizy (JSON)
       - xlsx  - Arkusz audytu WCAG 2.1 AA (Excel)
       - docx  - Raport audytu WCAG 2.1 AA (Word)
@@ -589,7 +589,7 @@ async def export_report(analysis_id: str, format: str):
 
     r = _store.get(analysis_id)
     if not r or r.get("status") != "completed":
-        raise HTTPException(status_code=404, detail="Analiza nie znaleziona lub nie zakonczona.")
+        raise HTTPException(status_code=404, detail="Analiza nie znaleziona lub nie zakończona.")
 
     # JSON
     if format == "json":
@@ -606,7 +606,7 @@ async def export_report(analysis_id: str, format: str):
         try:
             html_bytes = generate_html_report(r)
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Blad generowania HTML: {exc}")
+            raise HTTPException(status_code=500, detail=f"Błąd generowania HTML: {exc}")
 
         filename = r.get("filename", "raport").rsplit(".", 1)[0]
         return Response(
@@ -620,7 +620,7 @@ async def export_report(analysis_id: str, format: str):
         try:
             pdf_bytes = generate_pdf_report(r)
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Blad generowania PDF: {exc}")
+            raise HTTPException(status_code=500, detail=f"Błąd generowania PDF: {exc}")
 
         filename = r.get("filename", "raport").rsplit(".", 1)[0]
         return Response(
@@ -656,7 +656,7 @@ async def export_report(analysis_id: str, format: str):
                 issues=r.get("issues", []),
                 sheet_name=sheet_name,
                 title=f"{sheet_name} -- audyt WCAG 2.1 AA",
-                description=f"Plik zrodlowy: {r.get('filename', '')}",
+                description=f"Plik źródłowy: {r.get('filename', '')}",
                 prefix=prefix,
             )
 
@@ -664,7 +664,7 @@ async def export_report(analysis_id: str, format: str):
             xlsx_bytes = gen.generate_bytes([page], focus_steps=focus_steps)
 
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Blad generowania XLSX: {exc}")
+            raise HTTPException(status_code=500, detail=f"Błąd generowania XLSX: {exc}")
 
         filename_base = r.get("filename", "raport").rsplit(".", 1)[0]
         return Response(
@@ -679,7 +679,7 @@ async def export_report(analysis_id: str, format: str):
             from app.services.docx_report_generator import DOCXReportGenerator
             docx_bytes = DOCXReportGenerator().generate_bytes(r)
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Blad generowania DOCX: {exc}")
+            raise HTTPException(status_code=500, detail=f"Błąd generowania DOCX: {exc}")
 
         filename_base = r.get("filename", "raport").rsplit(".", 1)[0]
         return Response(
@@ -694,7 +694,7 @@ async def export_report(analysis_id: str, format: str):
             from app.services.markdown_report_generator import MarkdownReportGenerator
             md_bytes = MarkdownReportGenerator().generate_bytes([r])
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Blad generowania MD: {exc}")
+            raise HTTPException(status_code=500, detail=f"Błąd generowania MD: {exc}")
 
         filename_base = r.get("filename", "raport").rsplit(".", 1)[0]
         return Response(

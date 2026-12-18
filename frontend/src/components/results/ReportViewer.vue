@@ -1,14 +1,4 @@
 <template>
-  <!--
-    ReportViewer.vue — Glowny komponent wyswietlania raportu WCAG
-    WCAG 2.1 AA:
-      ✅ 1.3.1  — Semantyczne sekcje z aria-labelledby
-      ✅ 2.1.1  — Taby dostepne z klawiatury (strzalki + Tab)
-      ✅ 2.4.3  — Logiczna kolejnosc focusu
-      ✅ 2.4.6  — Opisowe naglowki sekcji
-      ✅ 2.4.7  — Widoczny focus outline
-      ✅ 4.1.2  — role=tablist, role=tab, aria-selected, aria-controls
-  -->
   <article class="report-viewer" aria-label="Raport analizy WCAG">
 
     <!-- ====================================================
@@ -24,43 +14,9 @@
             :datetime="report.analysis_date"
             class="report-header__date"
           >
-            Analiza: {{ formatDate(report.analysis_date) }}
+            {{ formatDate(report.analysis_date) }}
           </time>
-          <span
-            class="report-header__status"
-            :class="`report-header__status--${report.status || 'done'}`"
-            :aria-label="`Status: ${statusLabel}`"
-          >
-            {{ statusLabel }}
-          </span>
         </div>
-      </div>
-
-      <!-- Pasek compliance na gorze -->
-      <div
-        class="compliance-bar"
-        role="meter"
-        :aria-valuenow="report.summary.compliance_percentage"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        :aria-label="`Zgodność z WCAG: ${report.summary.compliance_percentage}%`"
-      >
-        <div class="compliance-bar__track">
-          <div
-            class="compliance-bar__fill"
-            :style="{
-              width: report.summary.compliance_percentage + '%',
-              backgroundColor: complianceColor
-            }"
-          />
-        </div>
-        <span
-          class="compliance-bar__label"
-          :style="{ color: complianceColor }"
-          aria-hidden="true"
-        >
-          {{ report.summary.compliance_percentage }}%
-        </span>
       </div>
 
       <div
@@ -128,9 +84,6 @@
             {{ report.summary.compliance_percentage }}<span class="stat-card__unit" aria-hidden="true">%</span>
           </div>
           <div class="stat-card__label">Zgodność z WCAG AA</div>
-          <div class="stat-card__sub" :style="{ color: complianceColor }">
-            {{ complianceLevel }}
-          </div>
         </div>
 
         <!-- Bledow krytycznych -->
@@ -139,7 +92,6 @@
             {{ report.summary.critical_errors }}
           </div>
           <div class="stat-card__label">Błędy krytyczne</div>
-          <div class="stat-card__sub">Poziom A — wymagane</div>
         </div>
 
         <!-- Bledow glownych -->
@@ -148,7 +100,6 @@
             {{ report.summary.major_errors }}
           </div>
           <div class="stat-card__label">Błędy poważne</div>
-          <div class="stat-card__sub">Poziom AA — wymagane</div>
         </div>
 
         <!-- Ostrzezen -->
@@ -157,7 +108,6 @@
             {{ report.summary.minor_warnings ?? report.summary.minor_errors ?? 0 }}
           </div>
           <div class="stat-card__label">Ostrzeżenia</div>
-          <div class="stat-card__sub">Poziom AAA — zalecane</div>
         </div>
 
         <!-- Checks zaliczonych -->
@@ -326,22 +276,6 @@
         </ul>
       </section>
 
-      <!-- Akcje eksportu -->
-      <section class="export-section" aria-labelledby="export-heading">
-        <h3 id="export-heading" class="section-subheading">Eksport raportu</h3>
-        <div class="export-buttons">
-          <button
-            v-for="fmt in exportFormats"
-            :key="fmt.value"
-            type="button"
-            class="export-btn"
-            :aria-label="`Eksportuj raport jako ${fmt.label}`"
-            @click="$emit('export', { analysisId: report.analysis_id, format: fmt.value })"
-          >
-            {{ fmt.label }}
-          </button>
-        </div>
-      </section>
     </section>
 
   </article>
@@ -421,16 +355,6 @@ const complianceColor = computed(() => {
   return "var(--color-error)"                    // 5.89:1 ✅
 })
 
-/** Slowny opis poziomu zgodnosci */
-const complianceLevel = computed(() => {
-  const pct = props.report.summary.compliance_percentage
-  if (pct >= 90) return "Wysoka zgodność"
-  if (pct >= 80) return "Dobra zgodność"
-  if (pct >= 60) return "Częściowa zgodność"
-  if (pct >= 40) return "Niska zgodność"
-  return "Krytyczna niezgodność"
-})
-
 const SEVERITY_LABELS = { critical: "Krytyczny", major: "Poważny", minor: "Drobny", warning: "Ostrzeżenie" }
 const severityLabel = (severity) => SEVERITY_LABELS[severity] ?? severity
 
@@ -441,15 +365,6 @@ const problemsLabel = (n) => {
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} problemy`
   return `${n} problemów`
 }
-
-// ── Status ────────────────────────────────────────────────────────────────
-
-const statusLabel = computed(() => ({
-  done:       "Zakończona",
-  processing: "W trakcie",
-  pending:    "Oczekuje",
-  error:      "Błąd",
-}[props.report.status] ?? "Zakończona"))
 
 // ── Statystyki — computed ─────────────────────────────────────────────────
 
@@ -541,14 +456,6 @@ const maxElementCount = computed(() =>
   Math.max(...elementStats.value.map(e => e.count), 1)
 )
 
-// ── Export formats ────────────────────────────────────────────────────────
-
-const exportFormats = [
-  { value: "pdf",  label: "PDF" },
-  { value: "html", label: "HTML" },
-  { value: "json", label: "JSON" },
-]
-
 // ── Helpers ───────────────────────────────────────────────────────────────
 
 const formatDate = (dateString) => {
@@ -588,12 +495,13 @@ const formatDate = (dateString) => {
 
 .report-header__meta {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--spacing-md);
   flex-wrap: wrap;
-  margin-bottom: var(--spacing-md);
 }
+
+.report-header__meta + .combined-report { margin-top: var(--spacing-md); }
 
 .report-header__title {
   margin: 0;
@@ -620,48 +528,6 @@ const formatDate = (dateString) => {
 .report-header__date {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
-}
-
-.report-header__status {
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  padding: 2px var(--spacing-sm);
-  border-radius: var(--radius-full);
-  text-transform: uppercase;
-}
-
-.report-header__status--done       { background: var(--color-success-light); color: var(--color-success); }
-.report-header__status--processing { background: var(--color-info-light);    color: var(--color-info); }
-.report-header__status--error      { background: var(--color-error-light);   color: var(--color-error); }
-.report-header__status--pending    { background: var(--color-background-alt); color: var(--color-text-secondary); }
-
-/* Pasek compliance */
-.compliance-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-}
-
-.compliance-bar__track {
-  flex: 1;
-  height: 8px;
-  background-color: var(--color-background);
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-full);
-  overflow: hidden;
-}
-
-.compliance-bar__fill {
-  height: 100%;
-  border-radius: var(--radius-full);
-  transition: width var(--transition-normal);
-}
-
-.compliance-bar__label {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
-  min-width: 48px;
-  text-align: right;
 }
 
 .combined-report {
@@ -742,7 +608,7 @@ const formatDate = (dateString) => {
 
 .report-tab--active .report-tab__badge {
   background-color: var(--color-primary);
-  color: white;
+  color: var(--color-text-inverse);
 }
 
 /* ============================================================
@@ -844,7 +710,7 @@ const formatDate = (dateString) => {
   height: 24px;
   border-radius: 50%;
   background: var(--color-primary);
-  color: white;
+  color: var(--color-text-inverse);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-bold);
   display: flex;
@@ -938,7 +804,7 @@ const formatDate = (dateString) => {
 .filter-btn--active {
   background: var(--color-primary);
   border-color: var(--color-primary);
-  color: white;
+  color: var(--color-text-inverse);
 }
 
 .filter-btn__count {
@@ -1055,39 +921,6 @@ const formatDate = (dateString) => {
   font-weight: var(--font-weight-semibold);
   text-align: right;
   color: var(--color-text-secondary);
-}
-
-/* Export */
-.export-buttons {
-  display: flex;
-  gap: var(--spacing-sm);
-  flex-wrap: wrap;
-}
-
-.export-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-sm) var(--spacing-lg);
-  font-family: var(--font-family-base);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-primary);
-  background: var(--color-background);
-  border: 2px solid var(--color-primary);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.export-btn:hover {
-  background: var(--color-primary);
-  color: white;
-}
-
-.export-btn:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: var(--focus-outline-offset);
 }
 
 /* ============================================================

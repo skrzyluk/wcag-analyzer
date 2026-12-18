@@ -1,10 +1,10 @@
 """
-focus_order_analyzer.py - Analiza kolejnosci Tab-order w HTML.
+focus_order_analyzer.py - Analiza kolejności Tab-order w HTML.
 
-Wyodrebnia elementy interaktywne z drzewa DOM i buduje rekomendowana
-kolejnosc fokusa (Tab-order) wraz z uzasadnieniami dostepnosci.
+Wyodrębnia elementy interaktywne z drzewa DOM i buduje rekomendowana
+kolejność fokusa (Tab-order) wraz z uzasadnieniami dostępności.
 
-Uzycie:
+Użycie:
     from bs4 import BeautifulSoup
     from app.services.focus_order_analyzer import FocusOrderAnalyzer
 
@@ -32,22 +32,22 @@ except ImportError:  # pragma: no cover
 # ---------------------------------------------------------------------------
 
 LANDMARK_MAP: dict[str, str] = {
-    "header":  "Naglowek strony",
+    "header":  "Nagłówek strony",
     "nav":     "Nawigacja",
-    "main":    "Glowna tresc",
+    "main":    "Główna treść",
     "footer":  "Stopka",
     "aside":   "Panel boczny",
     "form":    "Formularz",
     "section": "Sekcja",
-    "article": "Artykul",
+    "article": "Artykuł",
     "dialog":  "Okno dialogowe",
     "search":  "Wyszukiwanie",
 }
 
 ARIA_LANDMARK_MAP: dict[str, str] = {
-    "banner":         "Naglowek strony",
+    "banner":         "Nagłówek strony",
     "navigation":     "Nawigacja",
-    "main":           "Glowna tresc",
+    "main":           "Główna treść",
     "contentinfo":    "Stopka",
     "complementary":  "Panel boczny",
     "search":         "Wyszukiwanie",
@@ -83,19 +83,19 @@ class FocusStep:
 
 class FocusOrderAnalyzer:
     """
-    Analizuje kolejnosc Tab-order elementow interaktywnych w HTML.
+    Analizuje kolejność Tab-order elementów interaktywnych w HTML.
 
     Algorytm:
-      1. Znajdz skip-link (krok "Pre") jesli istnieje.
+      1. Znajdź skip-link (krok "Pre") jeśli istnieje.
       2. Zbierz wszystkie focusable elementy:
-         a) tabindex > 0  (posortowane rosnaco wg wartosci)
+         a) tabindex > 0  (posortowane rosnąco wg wartości)
          b) natywnie focusable (a, button, input...) bez tabindex lub tabindex=0
-      3. Dla kazdego elementu wyznacz landmark region i uzasadnienie.
-      4. Zwroc liste FocusStep.
+      3. Dla każdego elementu wyznacz landmark region i uzasadnienie.
+      4. Zwróć listę FocusStep.
     """
 
     def analyze(self, soup: "BeautifulSoup") -> list[FocusStep]:
-        """Glowna metoda analizy. Przyjmuje sparsowany HTML (BeautifulSoup)."""
+        """Główna metoda analizy. Przyjmuje sparsowany HTML (BeautifulSoup)."""
         steps: list[FocusStep] = []
 
         # --- Krok Pre: skip-link ---
@@ -106,9 +106,9 @@ class FocusOrderAnalyzer:
                 obszar_strony=self._get_landmark_region(skip),
                 element=self._describe_element(skip),
                 uzasadnienie=(
-                    "WCAG 2.4.1 — Mozliwosc pominiecia blokow: "
-                    "Skip-link umozliwia pomin nawigacji i przejscie "
-                    "bezposrednio do glownej tresci strony."
+                    "WCAG 2.4.1 — Możliwość pominięcia bloków: "
+                    "Skip-link umożliwia pomiń nawigacji i przejście "
+                    "bezpośrednio do głównej treści strony."
                 ),
             ))
 
@@ -147,7 +147,7 @@ class FocusOrderAnalyzer:
 
     def _get_focusable_elements(self, soup: "BeautifulSoup") -> list["Tag"]:
         """
-        Zwraca elementy focusable w kolejnosci DOM (z wylaczeniem:
+        Zwraca elementy focusable w kolejności DOM (z wyłączeniem:
         tabindex=-1, disabled, type=hidden, [aria-hidden=true]).
         """
         result: list[Tag] = []
@@ -192,8 +192,8 @@ class FocusOrderAnalyzer:
 
     def _get_landmark_region(self, element: "Tag") -> str:
         """
-        Przeszukuje przodkow elementu i zwraca nazwe landmark region.
-        Sprawdza: role ARIA, znacznik HTML5, domyslnie 'Strona'.
+        Przeszukuje przodków elementu i zwraca nazwę landmark region.
+        Sprawdza: role ARIA, znacznik HTML5, domyślnie 'Strona'.
         """
         # Przeszukaj przodkow (od najblizszego)
         for ancestor in element.parents:
@@ -214,13 +214,15 @@ class FocusOrderAnalyzer:
 
     def _find_skip_link(self, soup: "BeautifulSoup") -> Optional["Tag"]:
         """
-        Szuka skip-linka — pierwszego linka prowadzacego do kotwy na tej samej stronie
-        (href zaczyna sie od '#'), ktory jest pierwszym lub jednym z pierwszych elementow.
-        Takze sprawdza aria-label / text zawierajacy slowa kluczowe.
+        Szuka skip-linka — pierwszego linka prowadzącego do kotwy na tej samej stronie
+        (href zaczyna się od '#'), który jest pierwszym lub jednym z pierwszych elementów.
+        Także sprawdza aria-label / text zawierający słowa kluczowe.
         """
         SKIP_KEYWORDS = (
-            "skip", "przejdz", "przejscie", "pominiecie", "pomijanie",
-            "tresc", "nawigacja", "content", "main", "glowna",
+            # z ogonkami i bez — teksty linków bywają w obu formach
+            "skip", "przejdź", "przejdz", "przejście", "przejscie",
+            "pominięcie", "pominiecie", "pomiń", "pomijanie",
+            "treści", "tresc", "nawigacja", "content", "main", "główna", "glowna",
         )
         candidates = soup.find_all("a", href=True)
         for link in candidates[:10]:  # sprawdzamy tylko pierwsze 10 linkow
@@ -281,7 +283,7 @@ class FocusOrderAnalyzer:
 
         if tag == "summary":
             text = el.get_text(strip=True)
-            return f"Naglowek rozwijanego bloku: {text}" if text else "Naglowek rozwijanego bloku"
+            return f"Nagłówek rozwijanego bloku: {text}" if text else "Nagłówek rozwijanego bloku"
 
         # Generyczny element z tabindex
         role = el.get("role", "")
@@ -290,7 +292,7 @@ class FocusOrderAnalyzer:
         return f"{tag_upper}: {label}" if label else tag_upper
 
     def _get_accessible_label(self, el: "Tag") -> str:
-        """Wyznacza etykiete dostepnosci: aria-label > aria-labelledby > title > tekst."""
+        """Wyznacza etykietę dostępności: aria-label > aria-labelledby > title > tekst."""
         # aria-label
         aria_label = (el.get("aria-label") or "").strip()
         if aria_label:
@@ -319,7 +321,7 @@ class FocusOrderAnalyzer:
 
     @staticmethod
     def _get_soup_root(el: "Tag") -> Optional["BeautifulSoup"]:
-        """Zwraca korzen dokumentu BeautifulSoup dla danego elementu."""
+        """Zwraca korzeń dokumentu BeautifulSoup dla danego elementu."""
         node = el
         while node.parent:
             node = node.parent
@@ -327,7 +329,7 @@ class FocusOrderAnalyzer:
 
     @staticmethod
     def _get_tabindex(el: "Tag") -> Optional[int]:
-        """Zwraca wartosc tabindex jako int lub None jesli brak atrybutu."""
+        """Zwraca wartość tabindex jako int lub None jeśli brak atrybutu."""
         raw = el.get("tabindex")
         if raw is None:
             return None
@@ -346,24 +348,24 @@ class FocusOrderAnalyzer:
         # Tabindex niestandardowy
         if ti is not None and ti > 0:
             parts.append(
-                f"UWAGA: tabindex={ti} — element ma niestandardowa kolejnosc fokusa. "
-                f"WCAG 2.4.3 zaleca naturalna kolejnosc DOM (tabindex=0 lub brak)."
+                f"UWAGA: tabindex={ti} — element ma niestandardowa kolejność fokusa. "
+                f"WCAG 2.4.3 zaleca naturalna kolejność DOM (tabindex=0 lub brak)."
             )
         elif ti == 0:
-            parts.append("tabindex=0 — element dodany do naturalnej kolejnosci fokusa.")
+            parts.append("tabindex=0 — element dodany do naturalnej kolejności fokusa.")
 
         # Etykieta dostepnosci
         label = self._get_accessible_label(el)
         if not label and tag in ("button", "input", "select", "textarea"):
             parts.append(
-                "WCAG 1.3.1 / 4.1.2 — brak dostepnej etykiety elementu interaktywnego."
+                "WCAG 1.3.1 / 4.1.2 — brak dostępnej etykiety elementu interaktywnego."
             )
 
         # Specyficzne uzasadnienia wg tagu
         if tag == "a":
-            parts.append("WCAG 2.4.4 — Cel linku powinien byc jasny z samego tekstu linku.")
+            parts.append("WCAG 2.4.4 — Cel linku powinien być jasny z samego tekstu linku.")
         elif tag == "button":
-            parts.append("WCAG 4.1.2 — Przycisk musi miec dostepna nazwe.")
+            parts.append("WCAG 4.1.2 — Przycisk musi mieć dostępna nazwę.")
         elif tag == "input":
             input_type = (el.get("type") or "text").lower()
             if input_type == "text":
@@ -373,16 +375,16 @@ class FocusOrderAnalyzer:
             elif input_type == "radio":
                 parts.append("WCAG 1.3.1 — Przycisk radiowy wymaga etykiety i grupowania (fieldset/legend).")
             elif input_type in ("submit", "reset", "button"):
-                parts.append("WCAG 4.1.2 — Przycisk formularza musi miec czytelna etykiete.")
+                parts.append("WCAG 4.1.2 — Przycisk formularza musi mieć czytelna etykietę.")
         elif tag == "select":
             parts.append("WCAG 1.3.1 — Lista wyboru wymaga etykiety (label lub aria-label).")
         elif tag == "textarea":
             parts.append("WCAG 1.3.1 — Obszar tekstowy wymaga etykiety.")
 
         if role:
-            parts.append(f"Rola ARIA: {role} — element semantycznie oznaczony dla technologii asystujacych.")
+            parts.append(f"Rola ARIA: {role} — element semantycznie oznaczony dla technologii asystujących.")
 
         if not parts:
-            parts.append("Element interaktywny — dostepny z klawiatury zgodnie z WCAG 2.1.1.")
+            parts.append("Element interaktywny — dostępny z klawiatury zgodnie z WCAG 2.1.1.")
 
         return " ".join(parts)

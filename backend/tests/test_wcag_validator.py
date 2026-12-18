@@ -253,6 +253,20 @@ class TestCheck241BypassBlocks:
         issues = _issues_for(_validate(html), "2.4.1")
         assert len(issues) == 0
 
+    @pytest.mark.parametrize("text", ["Przejdź do treści", "Przejdz do tresci", "Pomiń nawigację"])
+    def test_polish_skip_link_text_recognized(self, text):
+        # bez <main> i z kotwicą spoza listy — o wyniku decyduje sam tekst linku
+        html = (
+            '<html lang="pl"><head><title>T</title></head><body>'
+            f'<a href="#c">{text}</a>'
+            '<h1>OK</h1>'
+            '<nav><a href="/">Home</a></nav>'
+            '<div id="c"><p>Treść</p></div>'
+            '</body></html>'
+        )
+        issues = _issues_for(_validate(html), "2.4.1")
+        assert len(issues) == 0
+
     def test_main_landmark_no_issue(self):
         html = (
             '<html lang="pl"><head><title>T</title></head><body>'

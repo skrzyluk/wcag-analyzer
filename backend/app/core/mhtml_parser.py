@@ -1,10 +1,10 @@
 """
-mhtml_parser.py - Parsowanie plikow MHTML.
+mhtml_parser.py - Parsowanie plików MHTML.
 
-MHTML (MIME HTML) to archiwum MIME zawierajace strone HTML
+MHTML (MIME HTML) to archiwum MIME zawierające stronę HTML
 wraz z osadzonymi zasobami (CSS, obrazy, JS).
 
-Uzycie:
+Użycie:
     from app.core.mhtml_parser import MHTMLParser
 
     parser = MHTMLParser()
@@ -37,7 +37,7 @@ except ImportError:
 
 @dataclass
 class MHTMLResource:
-    """Pojedynczy zasob (CSS, obraz, JS) z archiwum MHTML."""
+    """Pojedynczy zasób (CSS, obraz, JS) z archiwum MHTML."""
     content_type: str
     content_id:   str
     location:     str          # URL lub Content-Location
@@ -55,14 +55,14 @@ class ParsedMHTML:
     css_content:  str = ""                   # Polaczone style CSS
 
     def get_soup(self) -> "BeautifulSoup":
-        """Zwraca obiekt BeautifulSoup dla glownego HTML."""
+        """Zwraca obiekt BeautifulSoup dla głównego HTML."""
         if not BS4_AVAILABLE:
             raise ImportError("beautifulsoup4 nie jest zainstalowany")
         return BeautifulSoup(self.html_content, "lxml")
 
     @property
     def page_title(self) -> str:
-        """Pobiera tytul z HTML jesli nie byl ustawiony przy parsowaniu."""
+        """Pobiera tytuł z HTML jeśli nie był ustawiony przy parsowaniu."""
         if self.title:
             return self.title
         if BS4_AVAILABLE:
@@ -81,15 +81,15 @@ class MHTMLParser:
     """
     Parsuje plik MHTML (raw bytes) i zwraca ParsedMHTML.
 
-    Obsluguje:
+    Obsługuje:
       - Content-Transfer-Encoding: quoted-printable, base64, 7bit, 8bit
       - Charset: UTF-8, ISO-8859-1, Windows-1250/1252
-      - Wieloczescowe archiwum MIME
-      - Naglorek Snapshot-Content-Location (URL strony)
+      - Wieloczęściowe archiwum MIME
+      - Nagłówek Snapshot-Content-Location (URL strony)
     """
 
     def parse(self, raw: bytes) -> ParsedMHTML:
-        """Glowna metoda parsowania. Przyjmuje surowe bajty pliku MHTML."""
+        """Główna metoda parsowania. Przyjmuje surowe bajty pliku MHTML."""
         msg = self._parse_message(raw)
         return self._extract(msg)
 
@@ -102,7 +102,7 @@ class MHTMLParser:
 
     @staticmethod
     def _parse_message(raw: bytes) -> email.message.Message:
-        """Parsuje surowe bajty jako wiadomosc MIME."""
+        """Parsuje surowe bajty jako wiadomość MIME."""
         # Uzyj lenient policy — toleruje malformed headers
         try:
             return email.message_from_bytes(raw, policy=email.policy.compat32)
@@ -112,7 +112,7 @@ class MHTMLParser:
             return email.message_from_string(text)
 
     def _extract(self, msg: email.message.Message) -> ParsedMHTML:
-        """Wyodrebnia zawartosc z wiadomosci MIME."""
+        """Wyodrębnia zawartość z wiadomości MIME."""
         result = ParsedMHTML(html_content="")
 
         # Pobierz URL zrodlowy ze specjalnego naglowka
@@ -189,7 +189,7 @@ class MHTMLParser:
 
     @staticmethod
     def _decode_part(part: email.message.Message, cte: str) -> bytes | str | None:
-        """Dekoduje payload czesci MIME wedlug Content-Transfer-Encoding."""
+        """Dekoduje payload części MIME według Content-Transfer-Encoding."""
         try:
             payload = part.get_payload(decode=True)
             if payload is not None:
@@ -227,7 +227,7 @@ class MHTMLParser:
 
     @staticmethod
     def _get_charset(part: email.message.Message) -> str:
-        """Pobiera charset z naglowka Content-Type. Domyslnie utf-8."""
+        """Pobiera charset z nagłówka Content-Type. Domyślnie utf-8."""
         charset = part.get_content_charset()
         if not charset:
             return "utf-8"

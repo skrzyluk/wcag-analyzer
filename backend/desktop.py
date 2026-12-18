@@ -26,6 +26,9 @@ if hasattr(sys, "_MEIPASS"):
 else:
     DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
+# localStorage nie przetrwa restartu (losowy port = inne origin), wiec motyw trzymamy w pliku
+THEME_FILE = Path(os.environ.get("APPDATA") or Path.home()) / "WCAG-Analyzer" / "theme.txt"
+
 
 class Api:
     """Metody dostepne w JS jako window.pywebview.api.*"""
@@ -38,6 +41,16 @@ class Api:
         # tylko istniejacy katalog — os.startfile na pliku uruchomilby go
         if path and os.path.isdir(path):
             os.startfile(path)
+
+    def theme(self, value=None):
+        """Zapisz motyw ('light'/'dark', gdy podany) i zwroc zapisany albo None."""
+        if value in ("light", "dark"):
+            THEME_FILE.parent.mkdir(parents=True, exist_ok=True)
+            THEME_FILE.write_text(value, encoding="utf-8")
+        try:
+            return THEME_FILE.read_text(encoding="utf-8").strip() or None
+        except OSError:
+            return None
 
 
 def _free_port() -> int:

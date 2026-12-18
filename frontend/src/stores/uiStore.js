@@ -41,11 +41,12 @@ export const useUiStore = defineStore('ui', () => {
   /** Aktualnie aktywny widok / route name (dla nawigacji) */
   const activeView = ref('home')
 
-  /** Dark mode */
+  /** Dark mode: zapisany wybór, inaczej ustawienie systemu */
+  const savedTheme = typeof window !== 'undefined' ? localStorage.getItem('theme') : null
   const darkMode = ref(
-    typeof window !== 'undefined'
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : false
+    savedTheme
+      ? savedTheme === 'dark'
+      : typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
   )
 
   /** Preferencje dostępności użytkownika */
@@ -145,14 +146,27 @@ export const useUiStore = defineStore('ui', () => {
   // DARK MODE
   // ────────────────────────────────────────────────────────────────────────
 
-  const toggleDarkMode = () => {
-    darkMode.value = !darkMode.value
+  const setDarkMode = (dark) => {
+    darkMode.value = dark
     if (typeof document !== 'undefined') {
-      document.documentElement.setAttribute(
-        'data-theme',
-        darkMode.value ? 'dark' : 'light'
-      )
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     }
+  }
+  setDarkMode(darkMode.value)
+
+  /** Przełącz i zapamiętaj. W oknie desktopowym localStorage znika (losowy port,
+   *  tryb prywatny), więc wybór zapisuje też backend okna. */
+  const toggleDarkMode = () => {
+    setDarkMode(!darkMode.value)
+    const theme = darkMode.value ? 'dark' : 'light'
+    localStorage.setItem('theme', theme)
+    window.pywebview?.api?.theme(theme)
+  }
+
+  /** Wczytaj wybór zapisany przez okno desktopowe (API pywebview jest asynchroniczne) */
+  const loadSavedTheme = async () => {
+    const theme = await window.pywebview?.api?.theme()
+    if (theme) setDarkMode(theme === 'dark')
   }
 
   // ────────────────────────────────────────────────────────────────────────
@@ -185,6 +199,6 @@ export const useUiStore = defineStore('ui', () => {
     showGlobalLoading, hideGlobalLoading,
 
     // Dark mode
-    toggleDarkMode,
+    toggleDarkMode, loadSavedTheme,
   }
 })
