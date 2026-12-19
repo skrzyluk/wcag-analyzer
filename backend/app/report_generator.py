@@ -13,8 +13,13 @@ Formaty:
 
 import io
 import os
+import html as _html
 import datetime
 from typing import Any
+
+from app.data.report_texts import (
+    DISCLAIMER, TOTAL_CRITERIA, declaration_status, entity_info, finding, violated_criteria,
+)
 
 # ── Ścieżka do katalogu z czcionkami (bundle w projekcie) ─────────────────────
 _FONTS_DIR = os.path.join(os.path.dirname(__file__), "fonts")
@@ -50,7 +55,7 @@ def _register_fonts():
         if not os.path.isfile(path):
             raise FileNotFoundError(
                 f"Czcionka '{filename}' nie znaleziona w {_FONTS_DIR}. "
-                "Sprawdz czy katalog backend/app/fonts/ zawiera pliki DejaVu."
+                "Sprawdź czy katalog backend/app/fonts/ zawiera pliki DejaVu."
             )
         pdfmetrics.registerFont(TTFont(name, path))
 
@@ -66,33 +71,12 @@ def _register_fonts():
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-def _compliance_status(summary: dict) -> str:
-    """Zwraca: 'full' | 'partial' | 'none'"""
-    critical = summary.get("critical_errors", 0)
-    major    = summary.get("major_errors", 0)
-    pct      = summary.get("compliance_percentage", 0)
-    if critical == 0 and major == 0:
-        return "full"
-    if pct >= 50:
-        return "partial"
-    return "none"
-
-
-def _status_phrase(status: str) -> str:
-    return {
-        "full":    "w pelni zgodna",
-        "partial": "czesciowo zgodna",
-        "none":    "niezgodna",
-    }.get(status, "czesciowo zgodna")
-
-
-def _status_phrase_pl(status: str) -> str:
-    """Polska wersja z diakrytykami — do HTML (UTF-8 OK)."""
-    return {
-        "full":    "w pełni zgodna",
-        "partial": "częściowo zgodna",
-        "none":    "niezgodna",
-    }.get(status, "częściowo zgodna")
+def _status_sentence(data: dict) -> str:
+    """Zdanie „Stan dostępności” projektu deklaracji — status wybiera audytor (domyślnie do uzupełnienia)."""
+    issues = data.get("issues", [])
+    return (f"Ta strona internetowa jest <b>{declaration_status(data)}</b> z załącznikiem do ustawy "
+            "z dnia 4 kwietnia 2019 r. o dostępności cyfrowej stron internetowych "
+            f"i aplikacji mobilnych podmiotów publicznych. {finding(issues)}")
 
 
 def _format_date_pl(dt_str) -> str:
@@ -115,7 +99,7 @@ def _format_date_pl(dt_str) -> str:
 
 
 def _format_date_pl_ascii(dt_str) -> str:
-    """Wersja bez diakrytykow — do PDF (bezpieczna)."""
+    """Wersja bez diakrytyków — do PDF (bezpieczna)."""
     MONTHS = [
         "", "stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca",
         "lipca", "sierpnia", "wrzesnia", "pazdziernika", "listopada", "grudnia"
@@ -141,7 +125,7 @@ def _format_date_iso(dt_str) -> str:
 
 
 def _severity_label(severity: str) -> str:
-    return {"critical": "Krytyczny", "major": "Powazny", "minor": "Drobny"}.get(severity, severity)
+    return {"critical": "Krytyczny", "major": "Poważny", "minor": "Drobny"}.get(severity, severity)
 
 
 def _severity_label_pl(severity: str) -> str:
@@ -151,6 +135,17 @@ def _severity_label_pl(severity: str) -> str:
 
 def _severity_color_html(severity: str) -> str:
     return {"critical": "#c0392b", "major": "#e67e22", "minor": "#2980b9"}.get(severity, "#555")
+
+
+def _pdf_escape(text) -> str:
+    """Escapuje znaki specjalne mini-parsera XML ReportLab (Paragraph).
+
+    Opisy i rekomendacje zawieraja fragmenty HTML (np. <button>, <input>),
+    które ReportLab interpretuje jako tagi i zgłasza błąd. Escapujemy je,
+    zanim doklejone zostaną nasze własne, celowe tagi (<b>, <br/>).
+    """
+    s = "" if text is None else str(text)
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 # ── HTML REPORT ───────────────────────────────────────────────────────────────
@@ -217,7 +212,7 @@ h3 { font-size: 1.05rem; font-weight: 700; color: var(--text); margin: 1.5rem 0 
 p  { margin: .5rem 0 1rem; }
 ul, ol { padding-left: 1.5rem; }
 li { margin-bottom: .4rem; }
-#a11y-wstep {
+#a11y-wstęp {
     background: var(--bg-alt);
     border-left: 4px solid var(--primary);
     padding: 1.2rem 1.5rem;
@@ -305,7 +300,7 @@ li { margin-bottom: .4rem; }
 
 def generate_html_report(data: dict) -> bytes:
     """Generuje Deklarację dostępności w formacie HTML. Zwraca bajty UTF-8."""
-    filename      = data.get("filename", "—")
+    filename      = _html.escape(data.get("filename", "—"))
     analysis_date = data.get("analysis_date", "")
     summary       = data.get("summary", {})
     issues        = data.get("issues", [])
@@ -313,13 +308,7 @@ def generate_html_report(data: dict) -> bytes:
     date_pl  = _format_date_pl(analysis_date)
     date_iso = _format_date_iso(analysis_date)
 
-    status       = _compliance_status(summary)
-    status_label = _status_phrase_pl(status)
-    status_class = status
-
-    compliance_pct  = summary.get("compliance_percentage", 0)
-    total_checks    = summary.get("total_checks", 0)
-    passed_checks   = summary.get("passed_checks", 0)
+    violated        = violated_criteria(issues)
     critical_errors = summary.get("critical_errors", 0)
     major_errors    = summary.get("major_errors", 0)
     minor_errors    = summary.get("minor_errors", 0)
@@ -328,49 +317,29 @@ def generate_html_report(data: dict) -> bytes:
     major_issues    = [i for i in issues if i.get("severity") == "major"]
     minor_issues    = [i for i in issues if i.get("severity") == "minor"]
 
-    status_icon = {"full": "✅", "partial": "⚠️", "none": "❌"}.get(status, "⚠️")
-
-    if status == "full":
-        status_paragraph = (
-            "Ta strona internetowa jest <strong>w pełni zgodna</strong> "
-            "z załącznikiem do ustawy o dostępności cyfrowej z dnia 4 kwietnia 2019 r. "
-            "o dostępności cyfrowej stron internetowych i aplikacji mobilnych podmiotów publicznych."
-        )
-    elif status == "partial":
-        status_paragraph = (
-            "Ta strona internetowa jest <strong>częściowo zgodna</strong> "
-            "z załącznikiem do ustawy o dostępności cyfrowej z dnia 4 kwietnia 2019 r. "
-            "o dostępności cyfrowej stron internetowych i aplikacji mobilnych podmiotów publicznych "
-            "z powodu niezgodności wymienionych poniżej."
-        )
-    else:
-        status_paragraph = (
-            "Ta strona internetowa jest <strong>niezgodna</strong> "
-            "z załącznikiem do ustawy z dnia 4 kwietnia 2019 r. "
-            "o dostępności cyfrowej stron internetowych i aplikacji mobilnych podmiotów publicznych "
-            "z powodu niezgodności wymienionych poniżej."
-        )
+    status_paragraph = _status_sentence(data)
+    eaa_notice = entity_info(data)["notice"]
+    eaa_notice_html = (f'<p class="disclaimer" role="note"><strong>Uwaga:</strong> {_html.escape(eaa_notice)}</p>'
+                       if eaa_notice else "")
 
     def issues_rows(issue_list):
         if not issue_list:
             return ""
         rows = []
         for iss in issue_list:
-            criterion = iss.get("wcag_criterion", "—")
+            criterion = _html.escape(iss.get("wcag_criterion", "—"))
             severity  = iss.get("severity", "")
-            desc      = iss.get("description", "—")
-            rec       = iss.get("recommendation", "—")
+            desc      = _html.escape(iss.get("description", "—"))
+            rec       = _html.escape(iss.get("recommendation", "—"))
             source    = iss.get("source_file")
             if source:
-                import html as htmlmod
-                desc = f"<strong>Plik:</strong> {htmlmod.escape(source)}<br>{desc}"
+                desc = f"<strong>Plik:</strong> {_html.escape(source)}<br>{desc}"
             elements  = iss.get("affected_elements", [])
             elems_html = ""
             for el in elements[:3]:
                 snippet = el.get("html_snippet", el.get("html", ""))
                 if snippet:
-                    import html as htmlmod
-                    elems_html += f'<code class="html-snippet">{htmlmod.escape(snippet)}</code>'
+                    elems_html += f'<code class="html-snippet">{_html.escape(snippet)}</code>'
             badge_cls = f"badge-{severity}" if severity in ("critical", "major", "minor") else "badge-minor"
             rows.append(
                 f"<tr>"
@@ -400,7 +369,7 @@ def generate_html_report(data: dict) -> bytes:
         </table>"""
 
     niezgodnosci_section = ""
-    if status in ("partial", "none") and (critical_issues or major_issues or minor_issues):
+    if critical_issues or major_issues or minor_issues:
         niezgodnosci_html = ""
         if critical_issues or major_issues:
             all_nonconform = critical_issues + major_issues
@@ -417,8 +386,8 @@ def generate_html_report(data: dict) -> bytes:
             {issues_table(minor_issues)}
             """
         niezgodnosci_section = f"""
-        <section aria-labelledby="h-niedostepne">
-          <h2 id="h-niedostepne">Niedostępne treści</h2>
+        <section aria-labelledby="h-niedostępne">
+          <h2 id="h-niedostępne">Niedostępne treści</h2>
           {niezgodnosci_html}
         </section>
         """
@@ -428,34 +397,31 @@ def generate_html_report(data: dict) -> bytes:
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Deklaracja dostępności — {filename}</title>
+  <title>Projekt deklaracji dostępności — {filename}</title>
   <style>{_HTML_CSS}</style>
 </head>
 <body>
 <div class="page">
 
   <div class="doc-header">
-    <h1>Deklaracja dostępności</h1>
+    <h1>Projekt deklaracji dostępności</h1>
     <p class="meta">
       Wygenerowano przez WCAG 2.1 AA Analyzer &nbsp;|&nbsp;
       <time datetime="{date_iso}">{date_pl}</time>
+      &nbsp;|&nbsp; Silnik analizy: {_html.escape(data.get("engine") or "—")}
     </p>
   </div>
 
-  <div class="compliance-bar {status_class}" role="status" aria-label="Stan zgodności: {status_label}">
-    <span class="icon" aria-hidden="true">{status_icon}</span>
-    <span>Strona jest <strong>{status_label}</strong> z wymogami WCAG 2.1 AA</span>
-    <span class="pct">{compliance_pct}% kryteriów spełnionych</span>
+  <div class="compliance-bar partial">
+    <span class="icon" aria-hidden="true">⚠️</span>
+    <span>{_html.escape(finding(issues))}</span>
   </div>
+  <p class="disclaimer"><strong>Zastrzeżenie:</strong> {_html.escape(DISCLAIMER)}</p>
 
   <div class="stats-grid" role="list" aria-label="Podsumowanie wyników analizy">
     <div class="stat-box total" role="listitem">
-      <div class="number">{total_checks}</div>
-      <div class="label">Sprawdzonych kryteriów</div>
-    </div>
-    <div class="stat-box passed" role="listitem">
-      <div class="number">{passed_checks}</div>
-      <div class="label">Spełnionych</div>
+      <div class="number">{violated} z {TOTAL_CRITERIA}</div>
+      <div class="label">Kryteriów z naruszeniami</div>
     </div>
     <div class="stat-box critical" role="listitem">
       <div class="number">{critical_errors}</div>
@@ -471,8 +437,9 @@ def generate_html_report(data: dict) -> bytes:
     </div>
   </div>
 
-  <section id="a11y-wstep" aria-labelledby="h-wstep">
-    <h2 id="h-wstep">Deklaracja dostępności</h2>
+  {eaa_notice_html}
+  <section id="a11y-wstęp" aria-labelledby="h-wstęp">
+    <h2 id="h-wstęp">Deklaracja dostępności</h2>
     <p>
       <span id="a11y-podmiot" class="placeholder"><strong>[UZUPEŁNIJ: Nazwa podmiotu publicznego]</strong></span>
       zobowiązuje się zapewnić dostępność swojej
@@ -505,15 +472,16 @@ def generate_html_report(data: dict) -> bytes:
     <h2 id="h-przygotowanie">Przygotowanie deklaracji dostępności</h2>
     <ul>
       <li>Data sporządzenia deklaracji:
-        <time id="a11y-data-sporzadzenie" datetime="{date_iso}">{date_pl}</time>
+        <time id="a11y-data-sporządzenie" datetime="{date_iso}">{date_pl}</time>
       </li>
       <li>Data ostatniego przeglądu deklaracji:
-        <time id="a11y-data-przeglad" datetime="{date_iso}">{date_pl}</time>
+        <time id="a11y-data-przegląd" datetime="{date_iso}">{date_pl}</time>
       </li>
     </ul>
     <p>
-      Deklarację sporządzono na podstawie automatycznej analizy przeprowadzonej przez
-      narzędzie <strong>WCAG 2.1 AA Analyzer</strong> (weryfikacja {total_checks} kryteriów WCAG 2.1 AA).
+      Projekt deklaracji przygotowano na podstawie testów automatycznych narzędzia
+      <strong>WCAG 2.1 AA Analyzer</strong>. Status i treść deklaracji ustala audytor
+      po weryfikacji ręcznej.
     </p>
   </section>
 
@@ -559,8 +527,8 @@ def generate_html_report(data: dict) -> bytes:
        i poprosić o interwencję w Twojej sprawie.</p>
   </section>
 
-  <section aria-labelledby="h-pozostale">
-    <h2 id="h-pozostale">Pozostałe informacje</h2>
+  <section aria-labelledby="h-pozostałe">
+    <h2 id="h-pozostałe">Pozostałe informacje</h2>
     <section id="a11y-architektura" aria-labelledby="h-architektura">
       <h3 id="h-architektura">Dostępność architektoniczna</h3>
       <div class="placeholder">
@@ -631,12 +599,7 @@ def generate_pdf_report(data: dict) -> bytes:
     date_pl  = _format_date_pl_ascii(analysis_date)
     date_iso = _format_date_iso(analysis_date)
 
-    status      = _compliance_status(summary)
-    status_txt  = _status_phrase(status)  # bez diakrytykow (bezpieczne)
-
-    compliance_pct  = summary.get("compliance_percentage", 0)
-    total_checks    = summary.get("total_checks", 0)
-    passed_checks   = summary.get("passed_checks", 0)
+    violated        = violated_criteria(issues)
     critical_errors = summary.get("critical_errors", 0)
     major_errors    = summary.get("major_errors", 0)
     minor_errors    = summary.get("minor_errors", 0)
@@ -656,12 +619,6 @@ def generate_pdf_report(data: dict) -> bytes:
     C_TEXT    = colors.HexColor("#212529")
     C_MUTED   = colors.HexColor("#6c757d")
 
-    STATUS_COLORS = {"full": C_SUCCESS, "partial": C_WARNING, "none": C_DANGER}
-    STATUS_BG = {
-        "full":    colors.HexColor("#d5f5e3"),
-        "partial": colors.HexColor("#fef9e7"),
-        "none":    colors.HexColor("#fadbd8"),
-    }
     SEVERITY_COLORS = {"critical": C_DANGER, "major": C_WARNING, "minor": C_MINOR}
 
     # ── Style — unikalne nazwy (ReportLab ma globalny rejestr stylów) ──
@@ -676,8 +633,6 @@ def generate_pdf_report(data: dict) -> bytes:
     h3_s       = S("h3",       fontName=FB, fontSize=11, textColor=C_TEXT, spaceBefore=10, spaceAfter=4)
     body_s     = S("body",     fontName=F,  fontSize=9.5, textColor=C_TEXT, leading=14, spaceAfter=6)
     small_s    = S("small",    fontName=F,  fontSize=8.5, textColor=C_MUTED, leading=12, spaceAfter=4)
-    status_s   = S("status",   fontName=FB, fontSize=11,
-                               textColor=STATUS_COLORS.get(status, C_WARNING), spaceBefore=4, spaceAfter=4)
     ph_s       = S("ph",       fontName=FI, fontSize=9, textColor=colors.HexColor("#795548"), leading=13, spaceAfter=4)
     li_s       = S("li",       fontName=F,  fontSize=9.5, textColor=C_TEXT, leading=14, spaceAfter=3,
                                leftIndent=14, bulletIndent=0)
@@ -696,7 +651,7 @@ def generate_pdf_report(data: dict) -> bytes:
         pagesize=A4,
         leftMargin=2*cm, rightMargin=2*cm,
         topMargin=2*cm, bottomMargin=2.5*cm,
-        title=f"Deklaracja dostepnosci - {filename}",
+        title=f"Projekt deklaracji dostępności - {filename}",
         author="WCAG 2.1 AA Analyzer",
     )
 
@@ -704,8 +659,8 @@ def generate_pdf_report(data: dict) -> bytes:
 
     # ── Nagłówek ──
     header_table = Table(
-        [[Paragraph("Deklaracja dostepnosci", title_s),
-          Paragraph(f"WCAG 2.1 AA Analyzer<br/>{date_pl}", subtitle_s)]],
+        [[Paragraph("Projekt deklaracji dostępności", title_s),
+          Paragraph(f"WCAG 2.1 AA Analyzer<br/>{date_pl}<br/>{_pdf_escape(data.get('engine') or '-')}", subtitle_s)]],
         colWidths=[None, 5*cm],
     )
     header_table.setStyle(TableStyle([
@@ -716,32 +671,31 @@ def generate_pdf_report(data: dict) -> bytes:
     story.append(header_table)
     story.append(Spacer(1, 8))
 
-    # ── Pasek stanu zgodności ──
-    status_icon = {"full": "[OK]", "partial": "[!]", "none": "[X]"}.get(status, "[!]")
-    status_bg   = STATUS_BG.get(status, STATUS_BG["partial"])
+    # ── Werdykt jednokierunkowy + zastrzeżenie ──
     status_bar  = Table(
         [[Paragraph(
-            f"<b>{status_icon} Strona jest {status_txt} z wymogami WCAG 2.1 AA"
-            f" ({compliance_pct}% kryteriow spelnionych)</b>",
-            S("sb", fontName=FB, fontSize=10, textColor=STATUS_COLORS.get(status, C_WARNING))
+            f"<b>[!] {_pdf_escape(finding(issues))}</b>",
+            S("sb", fontName=FB, fontSize=10, textColor=C_WARNING)
         )]],
         colWidths=["100%"],
     )
     status_bar.setStyle(TableStyle([
-        ("BACKGROUND", (0,0), (-1,-1), status_bg),
+        ("BACKGROUND", (0,0), (-1,-1), colors.HexColor("#fef9e7")),
         ("PADDING",    (0,0), (-1,-1), 10),
-        ("BOX",        (0,0), (-1,-1), 0.5, STATUS_COLORS.get(status, C_WARNING)),
+        ("BOX",        (0,0), (-1,-1), 0.5, C_WARNING),
     ]))
     story.append(status_bar)
-    story.append(Spacer(1, 12))
+    story.append(Spacer(1, 6))
+    story.append(Paragraph(f"<b>Zastrzeżenie:</b> {_pdf_escape(DISCLAIMER)}", body_s))
+    story.append(Spacer(1, 8))
 
     # ── Statystyki ──
     stats_data = [
-        [str(total_checks), str(passed_checks), str(critical_errors), str(major_errors), str(minor_errors)],
-        ["Sprawdzonych\nkryteriow", "Spelnionych", "Krytycznych\nbladow", "Powaznych\nbladow", "Drobnych\nuchybien"],
+        [f"{violated} z {TOTAL_CRITERIA}", str(critical_errors), str(major_errors), str(minor_errors)],
+        ["Kryteriów\nz naruszeniami", "Krytycznych\nbłędów", "Poważnych\nbłędów", "Drobnych\nuchybień"],
     ]
-    stat_colors_row = [C_PRIMARY, C_SUCCESS, C_DANGER, C_WARNING, C_MINOR]
-    stats_table = Table(stats_data, colWidths=["20%"]*5)
+    stat_colors_row = [C_PRIMARY, C_DANGER, C_WARNING, C_MINOR]
+    stats_table = Table(stats_data, colWidths=["25%"]*4)
     stats_table.setStyle(TableStyle([
         ("BACKGROUND",  (0,0), (-1,0), C_BG_ALT),
         ("FONTNAME",    (0,0), (-1,0), FB),
@@ -790,39 +744,32 @@ def generate_pdf_report(data: dict) -> bytes:
         story.append(Spacer(1, 6))
 
     # ── ① Deklaracja dostepnosci ──
-    section("Deklaracja dostepnosci")
-    placeholder("Uzupelnij: Nazwa podmiotu publicznego")
-    body("Podmiot zobowiazuje sie zapewnic dostepnosc swojej <b>strony internetowej</b> "
-         "zgodnie z ustawa z dnia 4 kwietnia 2019 r. o dostepnosci cyfrowej stron "
-         "internetowych i aplikacji mobilnych podmiotow publicznych.")
-    body(f"Deklaracja dostepnosci dotyczy strony: <b>{filename}</b>")
+    eaa_notice = entity_info(data)["notice"]
+    if eaa_notice:
+        body(f"<b>Uwaga:</b> {_pdf_escape(eaa_notice)}")
+    section("Deklaracja dostępności")
+    placeholder("Uzupełnij: Nazwa podmiotu publicznego")
+    body("Podmiot zobowiązuje się zapewnić dostępność swojej <b>strony internetowej</b> "
+         "zgodnie z ustawa z dnia 4 kwietnia 2019 r. o dostępności cyfrowej stron "
+         "internetowych i aplikacji mobilnych podmiotów publicznych.")
+    body(f"Deklaracja dostępności dotyczy strony: <b>{_pdf_escape(filename)}</b>")
     bullet([
-        "Data publikacji strony internetowej: [UZUPELNIJ]",
+        "Data publikacji strony internetowej: [UZUPEŁNIJ]",
         f"Data ostatniej istotnej aktualizacji: {date_pl} (data analizy WCAG)",
     ])
 
     # ── ② Stan dostepnosci cyfrowej ──
-    section("Stan dostepnosci cyfrowej")
-    if status == "full":
-        body("Ta strona internetowa jest <b>w pelni zgodna</b> z zalacznikiem do ustawy "
-             "o dostepnosci cyfrowej z dnia 4 kwietnia 2019 r.")
-    elif status == "partial":
-        body("Ta strona internetowa jest <b>czesciowo zgodna</b> z zalacznikiem do ustawy "
-             "o dostepnosci cyfrowej z dnia 4 kwietnia 2019 r. "
-             "z powodu niezgodnosci wymienionych ponizej.")
-    else:
-        body("Ta strona internetowa jest <b>niezgodna</b> z zalacznikiem do ustawy "
-             "z dnia 4 kwietnia 2019 r. o dostepnosci cyfrowej "
-             "z powodu niezgodnosci wymienionych ponizej.")
+    section("Stan dostępności cyfrowej")
+    body(_status_sentence(data))
 
     # ── ③ Niedostepne tresci ──
-    if status in ("partial", "none") and issues:
-        section("Niedostepne tresci")
+    if issues:
+        section("Niedostępne treści")
 
         all_noncompliant = critical_issues + major_issues
         if all_noncompliant:
-            subsection("Niezgodnosc z zalacznikiem")
-            body("Ponizsze elementy strony nie spelniaja wymagan WCAG 2.1 AA:")
+            subsection("Niezgodność z załącznikiem")
+            body("Poniższe elementy strony nie spełniają wymagań WCAG 2.1 AA:")
 
             issue_rows = [[
                 Paragraph("Kryterium WCAG", hdr_s),
@@ -832,15 +779,15 @@ def generate_pdf_report(data: dict) -> bytes:
             ]]
             for iss in all_noncompliant:
                 sev = iss.get("severity", "")
-                desc = iss.get("description", "-")
+                desc = _pdf_escape(iss.get("description", "-"))
                 if iss.get("source_file"):
-                    desc = f"<b>Plik:</b> {iss.get('source_file')}<br/>{desc}"
+                    desc = f"<b>Plik:</b> {_pdf_escape(iss.get('source_file'))}<br/>{desc}"
                 issue_rows.append([
-                    Paragraph(iss.get("wcag_criterion", "-"), small_s),
+                    Paragraph(_pdf_escape(iss.get("wcag_criterion", "-")), small_s),
                     Paragraph(f"<b>{_severity_label(sev)}</b>",
                               SEV_STYLES.get(sev, small_s)),
                     Paragraph(desc, small_s),
-                    Paragraph(iss.get("recommendation", "-"), small_s),
+                    Paragraph(_pdf_escape(iss.get("recommendation", "-")), small_s),
                 ])
 
             issues_t = Table(issue_rows, colWidths=[4*cm, 2*cm, 6*cm, 5*cm], repeatRows=1)
@@ -860,61 +807,63 @@ def generate_pdf_report(data: dict) -> bytes:
             story.append(Spacer(1, 8))
 
         if minor_issues:
-            subsection("Pozostale uchybienia")
-            body("Elementy wymagajace poprawy, ktore nie blokuja korzystania ze strony:")
+            subsection("Pozostałe uchybienia")
+            body("Elementy wymagające poprawy, które nie blokują korzystania ze strony:")
             for iss in minor_issues:
-                source = f" [{iss.get('source_file')}]" if iss.get("source_file") else ""
-                body(f"&#8226; <b>{iss.get('wcag_criterion', '-')}</b>{source}: {iss.get('description', '-')}")
+                source = f" [{_pdf_escape(iss.get('source_file'))}]" if iss.get("source_file") else ""
+                body(f"&#8226; <b>{_pdf_escape(iss.get('wcag_criterion', '-'))}</b>{source}: "
+                     f"{_pdf_escape(iss.get('description', '-'))}")
 
     # ── ④ Przygotowanie deklaracji ──
-    section("Przygotowanie deklaracji dostepnosci")
+    section("Przygotowanie deklaracji dostępności")
     bullet([
-        f"Data sporzadzenia deklaracji: {date_pl}",
-        f"Data ostatniego przegladu deklaracji: {date_pl}",
+        f"Data sporządzenia deklaracji: {date_pl}",
+        f"Data ostatniego przeglądu deklaracji: {date_pl}",
     ])
-    body(f"Deklaracje sporzadzono na podstawie automatycznej analizy przeprowadzonej przez "
-         f"narzedzie <b>WCAG 2.1 AA Analyzer</b> (weryfikacja {total_checks} kryteriow WCAG 2.1 AA).")
+    body("Projekt deklaracji przygotowano na podstawie testów automatycznych narzędzia "
+         "<b>WCAG 2.1 AA Analyzer</b>. Status i treść deklaracji ustala audytor "
+         "po weryfikacji ręcznej.")
 
     # ── ⑤ Informacje zwrotne i dane kontaktowe ──
     section("Informacje zwrotne i dane kontaktowe")
-    placeholder("Uzupelnij: imie i nazwisko / komorka organizacyjna, e-mail, telefon.")
-    body("Wszystkie problemy z dostepnoscia cyfrow tej strony mozesz zglosic do "
-         "<b>[Imie i nazwisko / komorka]</b> - mejlowo <b>[e-mail]</b> lub telefonicznie <b>[telefon]</b>.")
-    body("Kazdy ma prawo wystapic z zadaniem zapewnienia dostepnosci cyfrowej tej strony lub jej elementow.")
+    placeholder("Uzupełnij: imię i nazwisko / komórka organizacyjna, e-mail, telefon.")
+    body("Wszystkie problemy z dostępnością cyfrową tej strony możesz zgłosić do "
+         "<b>[Imię i nazwisko / komórka]</b> - mejlowo <b>[e-mail]</b> lub telefonicznie <b>[telefon]</b>.")
+    body("Każdy ma prawo wystąpić z zadaniem zapewnienia dostępności cyfrowej tej strony lub jej elementów.")
     bullet([
-        "swoje imie i nazwisko,",
+        "swoje imię i nazwisko,",
         "swoje dane kontaktowe (np. numer telefonu, e-mail),",
-        "dokladny adres strony internetowej z problemem,",
-        "opis problemu i preferowany sposob jego rozwiazania.",
+        "dokładny adres strony internetowej z problemem,",
+        "opis problemu i preferowany sposób jego rozwiązania.",
     ])
-    body("Odpowiemy nie pozniej niz w ciagu 7 dni od otrzymania zgloszenia.")
+    body("Odpowiemy nie później niż w ciągu 7 dni od otrzymania zgłoszenia.")
 
     # ── ⑥ Obsluga wnioskow i skarg ──
-    section("Obsluga wnioskow i skarg zwiazanych z dostepnoscia")
-    body("Jezeli nie zgadzasz sie z odmowa zapewnienia dostepnosci cyfrowej lub "
-         "z zaproponowanym alternatywnym sposobem dostepu, masz prawo zlozyc skarge.")
-    placeholder("Uzupelnij: dane kierownictwa urzedu (adres, e-mail) do zlozenia skargi.")
-    body("Mozesz takze poinformowac o tej sytuacji Rzecznika Praw Obywatelskich "
-         "(https://bip.brpo.gov.pl/) i poprosic o interwencje.")
+    section("Obsługa wniosków i skarg związanych z dostępnością")
+    body("Jeżeli nie zgadzasz się z odmowa zapewnienia dostępności cyfrowej lub "
+         "z zaproponowanym alternatywnym sposobem dostępu, masz prawo złożyć skargę.")
+    placeholder("Uzupełnij: dane kierownictwa urzędu (adres, e-mail) do złożenia skargi.")
+    body("Możesz także poinformować o tej sytuacji Rzecznika Praw Obywatelskich "
+         "(https://bip.brpo.gov.pl/) i poprosić o interwencje.")
 
     # ── ⑦ Pozostale informacje ──
-    section("Pozostale informacje")
-    subsection("Dostepnosc architektoniczna")
-    placeholder("Uzupelnij: opis dostepnosci architektonicznej siedziby glownej podmiotu.")
-    subsection("Dostepnosc komunikacyjno-informacyjna")
-    placeholder("Uzupelnij: informacje o tlumaczu jezyka migowego i dostepnosci komunikacyjnej.")
+    section("Pozostałe informacje")
+    subsection("Dostępność architektoniczna")
+    placeholder("Uzupełnij: opis dostępności architektonicznej siedziby głównej podmiotu.")
+    subsection("Dostępność komunikacyjno-informacyjna")
+    placeholder("Uzupełnij: informacje o tłumaczu języka migowego i dostępności komunikacyjnej.")
 
     # ── Stopka ──
     story.append(Spacer(1, 20))
     story.append(HRFlowable(width="100%", thickness=0.5, color=C_BORDER))
     story.append(Spacer(1, 6))
     story.append(Paragraph(
-        f"Raport wygenerowany przez WCAG 2.1 AA Analyzer | {date_pl} | Plik: {filename}",
+        f"Raport wygenerowany przez WCAG 2.1 AA Analyzer | {date_pl} | Plik: {_pdf_escape(filename)}",
         footer_s
     ))
     story.append(Paragraph(
         "Struktura dokumentu zgodna z: Warunki techniczne publikacji i struktura "
-        "dokumentu elektronicznego deklaracji dostepnosci "
+        "dokumentu elektronicznego deklaracji dostępności "
         "(Ministerstwo Cyfryzacji, wersja 2.0, 2024).",
         footer_s
     ))

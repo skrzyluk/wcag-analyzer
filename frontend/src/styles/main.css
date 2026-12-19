@@ -153,7 +153,7 @@ a:hover {
 }
 
 a:visited {
-  color: #551a8b; /* Fioletowy — standardowy kolor odwiedzonych linków */
+  color: var(--color-link-visited);
 }
 
 /* Focus state linków — WCAG 2.4.7 ✅ */
@@ -291,6 +291,15 @@ textarea {
   border-radius: var(--radius-sm);
   padding: var(--spacing-sm) var(--spacing-md);
   width: 100%;
+}
+
+/* Radio i checkbox: natywny rozmiar — width: 100% i padding powyżej rozciągały je na całą szerokość */
+input[type="checkbox"],
+input[type="radio"] {
+  width: auto;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--color-primary);
 }
 
 textarea {

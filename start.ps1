@@ -1,8 +1,11 @@
-<#
+﻿<#
 .SYNOPSIS
-    WCAG 2.1 AA Analyzer — uruchamianie aplikacji (Backend + Frontend)
+    WCAG 2.1 AA Analyzer — TRYB DEWELOPERSKI (Backend + Frontend w przeglądarce, hot reload)
 
 .DESCRIPTION
+    Aplikacja desktopowa: start.bat lub WCAG-Analyzer.exe (build_exe.ps1).
+    Wybór folderu MHTML działa tylko w oknie desktopowym.
+
     Skrypt uruchamia:
     - Backend FastAPI (port 8000)
     - Frontend Vue.js/Vite (port 5173)
@@ -26,20 +29,15 @@ $ROOT = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BACKEND_DIR = Join-Path $ROOT "backend"
 $FRONTEND_DIR = Join-Path $ROOT "frontend"
 
-# Zmienne środowiskowe (opcjonalne)
-if (-not $env:WCAG_FILES_DIR) {
-    $env:WCAG_FILES_DIR = "C:\wcag"
-}
-if (-not $env:WCAG_OUTPUT_DIR) {
-    $env:WCAG_OUTPUT_DIR = Join-Path $env:WCAG_FILES_DIR "raporty"
-}
-
 Write-Host ""
 Write-Host "=== WCAG Analyzer ===" -ForegroundColor Green
 Write-Host ""
-Write-Host "WCAG_FILES_DIR=$($env:WCAG_FILES_DIR)"
-Write-Host "WCAG_OUTPUT_DIR=$($env:WCAG_OUTPUT_DIR)"
-Write-Host ""
+
+# Wspolny losowy token: backend (WCAG_API_TOKEN) i Vite (VITE_API_TOKEN) dziedzicza go z tej sesji
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$env:WCAG_API_TOKEN = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+$env:VITE_API_TOKEN = $env:WCAG_API_TOKEN
 
 # ============================================================================
 # Uruchomienie Backend
@@ -50,8 +48,6 @@ Write-Host ""
 $backendScript = @"
 cd "$BACKEND_DIR"
 & .\venv\Scripts\Activate.ps1
-`$env:WCAG_FILES_DIR = "$($env:WCAG_FILES_DIR)"
-`$env:WCAG_OUTPUT_DIR = "$($env:WCAG_OUTPUT_DIR)"
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 "@
 

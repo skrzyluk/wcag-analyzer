@@ -61,7 +61,7 @@ class TestStructure:
             "# 2. Cel i zakres audytu",
             "# 3. Stan dostępności cyfrowej i wyniki audytu",
             "## 3.1. Szczegółowe wyniki per kryterium sukcesu",
-            "## 3.2. Elementy spełnione",
+            "## 3.2. Kryteria bez wykrytych naruszeń",
             "# 4. Rekomendacje i priorytety naprawcze",
             "# 5. Podsumowanie i wnioski",
             "## Obowiązki ustawowe",
@@ -124,11 +124,14 @@ class TestQuantitative:
         assert "| Kryteria NARUSZONE (poziom AA) | 1 |" in md
         assert "| Kryteria NARUSZONE ŁĄCZNIE | 2 |" in md
 
-    def test_compliant_equals_baseline_minus_violated(self):
-        reports = [make_report(issues=[make_issue("1.1.1 Treść nietekstowa", "critical")])]
-        md = gen(reports)
-        expected = LEGAL_BASELINE_CRITERIA - 1
-        assert f"| Kryteria ZGODNE (potwierdzone) | {expected} |" in md
+    def test_never_declares_compliance(self):
+        md = gen([make_report(issues=[])])
+        assert "Kryteria ZGODNE" not in md
+        assert "Poziom zgodności" not in md
+        assert "[status do określenia po weryfikacji ręcznej]" in md
+        assert "Nie oznacza to zgodności" in md
+        assert "Zastrzeżenie:" in md
+        assert LEGAL_BASELINE_CRITERIA == 50
 
     def test_critical_issue_count(self):
         reports = [make_report(issues=[
@@ -165,14 +168,14 @@ class TestGoodPractices:
         # naruszamy 1.1.1 -> 2.4.1 (sprawdzane, niezaruszone) powinno trafić do 3.2
         reports = [make_report(issues=[make_issue("1.1.1 Treść nietekstowa", "critical")])]
         md = gen(reports)
-        section = md.split("## 3.2. Elementy spełnione")[1]
+        section = md.split("## 3.2. Kryteria bez wykrytych naruszeń")[1]
         assert "2.4.1" in section
         assert "1.1.1" not in section.split("# 4.")[0]  # 1.1.1 nie jest dobrą praktyką
 
     def test_violated_excluded_from_good(self):
         reports = [make_report(issues=[make_issue("2.4.1 Możliwość pominięcia bloków", "major")])]
         md = gen(reports)
-        section = md.split("## 3.2. Elementy spełnione")[1].split("# 4.")[0]
+        section = md.split("## 3.2. Kryteria bez wykrytych naruszeń")[1].split("# 4.")[0]
         # 2.4.1 jest naruszone -> nie powinno być w dobrych praktykach
         assert "| 2.4.1 |" not in section
 

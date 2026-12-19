@@ -45,7 +45,7 @@ class TestSkipLink:
         assert steps[0].krok == "Pre"
 
     def test_skip_link_detected_by_keyword_in_text(self, analyzer):
-        html = '<html><body><a href="#c">Przejdz do tresci</a></body></html>'
+        html = '<html><body><a href="#c">Przejdź do treści</a></body></html>'
         steps = analyzer.analyze(soup(html))
         assert steps[0].krok == "Pre"
 
@@ -55,13 +55,13 @@ class TestSkipLink:
         assert all(s.krok != "Pre" for s in steps)
 
     def test_skip_link_landmark_region(self, analyzer):
-        html = '<html><body><header><a href="#main">Przejdz do tresci</a></header><main id="main"></main></body></html>'
+        html = '<html><body><header><a href="#main">Przejdź do treści</a></header><main id="main"></main></body></html>'
         steps = analyzer.analyze(soup(html))
         assert steps[0].krok == "Pre"
-        assert steps[0].obszar_strony == "Naglowek strony"
+        assert steps[0].obszar_strony == "Nagłówek strony"
 
     def test_skip_link_counted_once(self, analyzer):
-        html = '<html><body><a href="#main">Przejdz do tresci</a><nav><a href="/">Home</a></nav><main id="main"></main></body></html>'
+        html = '<html><body><a href="#main">Przejdź do treści</a><nav><a href="/">Home</a></nav><main id="main"></main></body></html>'
         steps = analyzer.analyze(soup(html))
         pre_steps = [s for s in steps if s.krok == "Pre"]
         assert len(pre_steps) == 1
@@ -174,7 +174,7 @@ class TestLandmarkRegions:
     def test_button_in_main_gets_glowna_tresc(self, analyzer):
         html = '<html><body><main><button>OK</button></main></body></html>'
         steps = analyzer.analyze(soup(html))
-        assert steps[0].obszar_strony == "Glowna tresc"
+        assert steps[0].obszar_strony == "Główna treść"
 
     def test_link_in_footer(self, analyzer):
         html = '<html><body><footer><a href="/regulamin">Regulamin</a></footer></body></html>'
@@ -184,7 +184,7 @@ class TestLandmarkRegions:
     def test_link_in_header(self, analyzer):
         html = '<html><body><header><a href="/logo">Logo</a></header></body></html>'
         steps = analyzer.analyze(soup(html))
-        assert steps[0].obszar_strony == "Naglowek strony"
+        assert steps[0].obszar_strony == "Nagłówek strony"
 
     def test_element_outside_landmark_gets_strona(self, analyzer):
         html = '<html><body><div><a href="/x">Link poza landmark</a></div></body></html>'
@@ -199,7 +199,7 @@ class TestLandmarkRegions:
     def test_aria_role_main(self, analyzer):
         html = '<html><body><div role="main"><button>Go</button></div></body></html>'
         steps = analyzer.analyze(soup(html))
-        assert steps[0].obszar_strony == "Glowna tresc"
+        assert steps[0].obszar_strony == "Główna treść"
 
 
 # ---------------------------------------------------------------------------
@@ -218,9 +218,9 @@ class TestAccessibleLabel:
         assert "Zapisz" in steps[0].element
 
     def test_inner_text_used(self, analyzer):
-        html = '<html><body><button>Zaloguj sie</button></body></html>'
+        html = '<html><body><button>Zaloguj się</button></body></html>'
         steps = analyzer.analyze(soup(html))
-        assert "Zaloguj sie" in steps[0].element
+        assert "Zaloguj się" in steps[0].element
 
     def test_long_text_truncated(self, analyzer):
         long_text = "A" * 80
@@ -259,10 +259,10 @@ class TestFullPage:
     FULL_HTML = """
     <html>
     <body>
-      <a href="#main">Przejdz do tresci</a>
+      <a href="#main">Przejdź do treści</a>
       <header>
         <nav>
-          <a href="/">Strona glowna</a>
+          <a href="/">Strona główna</a>
           <a href="/o-nas">O nas</a>
           <a href="/kontakt">Kontakt</a>
         </nav>
@@ -294,7 +294,7 @@ class TestFullPage:
 
     def test_main_steps_have_glowna_tresc(self, analyzer):
         steps = analyzer.analyze(soup(self.FULL_HTML))
-        main_steps = [s for s in steps if s.obszar_strony == "Glowna tresc"]
+        main_steps = [s for s in steps if s.obszar_strony == "Główna treść"]
         assert len(main_steps) == 2  # input + button
 
     def test_footer_step_present(self, analyzer):

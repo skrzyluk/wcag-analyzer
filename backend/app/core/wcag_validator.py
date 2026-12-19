@@ -1,10 +1,10 @@
 """
 wcag_validator.py - Silnik walidacji WCAG 2.1 AA.
 
-Zawiera ~20 checkerow fazy 1 (poziom A i AA) sprawdzanych
+Zawiera ~20 checkerów fazy 1 (poziom A i AA) sprawdzanych
 statycznie na drzewie DOM (BeautifulSoup).
 
-Uzycie:
+Użycie:
     from bs4 import BeautifulSoup
     from app.core.wcag_validator import WCAGValidator
 
@@ -35,6 +35,19 @@ class Issue:
     recommendation:   str
     affected_elements: list[dict] = field(default_factory=list)
     # affected_elements: [{"tag": str, "html_snippet": str, "html_after": str}]
+    rule_id:          str = ""    # nazwa reguly, np. "1_1_1_alt_text" (ustawia validate())
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Issue":
+        return cls(
+            id=str(d.get("id", "")),
+            wcag_criterion=d.get("wcag_criterion", ""),
+            severity=d.get("severity", "minor"),
+            description=d.get("description", ""),
+            recommendation=d.get("recommendation", ""),
+            affected_elements=list(d.get("affected_elements", [])),
+            rule_id=d.get("rule_id", ""),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -42,7 +55,7 @@ class Issue:
 # ---------------------------------------------------------------------------
 
 def _snippet(el: Tag, max_len: int = 200) -> str:
-    """Zwraca skrocony HTML elementu (bez zawartosci potomnej)."""
+    """Zwraca skrócony HTML elementu (bez zawartości potomnej)."""
     try:
         raw = str(el)
         # Usun zawartosc wewnetrzna dla dlugich elementow
@@ -56,7 +69,7 @@ def _snippet(el: Tag, max_len: int = 200) -> str:
 
 
 def _has_accessible_name(el: Tag) -> bool:
-    """Sprawdza czy element ma dostepna nazwe (aria-label, aria-labelledby, title lub tekst)."""
+    """Sprawdza czy element ma dostępna nazwę (aria-label, aria-labelledby, title lub tekst)."""
     if el.get("aria-label", "").strip():
         return True
     if el.get("aria-labelledby", "").strip():
@@ -68,7 +81,7 @@ def _has_accessible_name(el: Tag) -> bool:
 
 
 def _is_visible(el: Tag) -> bool:
-    """Prosta heurystyka widocznosci (pomija display:none / visibility:hidden w atrybucie style)."""
+    """Prosta heurystyka widoczności (pomija display:none / visibility:hidden w atrybucie style)."""
     style = el.get("style", "").lower()
     if "display:none" in style.replace(" ", "") or "display: none" in style:
         return False
@@ -82,7 +95,7 @@ def _is_visible(el: Tag) -> bool:
 
 
 def _contrast_ratio(fg_hex: str, bg_hex: str) -> float:
-    """Oblicza wspolczynnik kontrastu wg WCAG (uproszczone, dla kanalow RGB)."""
+    """Oblicza współczynnik kontrastu wg WCAG (uproszczone, dla kanałów RGB)."""
     def relative_luminance(hex_color: str) -> float:
         hex_color = hex_color.lstrip("#")
         if len(hex_color) == 3:
@@ -103,9 +116,9 @@ def _contrast_ratio(fg_hex: str, bg_hex: str) -> float:
 
 def _extract_inline_colors(style: str) -> tuple[Optional[str], Optional[str]]:
     """
-    Wyodrebnia color i background-color z atrybutu style.
-    Zwraca (fg_hex, bg_hex) lub None jesli nie znaleziono.
-    Obsluguje tylko wartosci hex (#rgb, #rrggbb) i named colors (podstawowe).
+    Wyodrębnia color i background-color z atrybutu style.
+    Zwraca (fg_hex, bg_hex) lub None jeśli nie znaleziono.
+    Obsługuje tylko wartości hex (#rgb, #rrggbb) i named colors (podstawowe).
     """
     NAMED = {
         "black": "000000", "white": "ffffff", "red": "ff0000",
@@ -143,23 +156,25 @@ def _extract_inline_colors(style: str) -> tuple[Optional[str], Optional[str]]:
 
 class WCAGValidator:
     """
-    Silnik walidacji WCAG 2.1 AA (faza 1 — ~20 checkerow).
+    Silnik walidacji WCAG 2.1 AA (faza 1 — ~20 checkerów).
 
-    Kazdy checker zwraca liste Issue. Metoda validate() agreguje
-    wyniki wszystkich checkerow i nadaje unikalny identyfikator.
+    Każdy checker zwraca listę Issue. Metoda validate() agreguje
+    wyniki wszystkich checkerów i nadaje unikalny identyfikator.
     """
 
     # Linki z textem wskazujacym na brak opisu
     GENERIC_LINK_TEXTS = {
-        "kliknij tutaj", "kliknij", "tutaj", "wiecej", "czytaj wiecej",
+        # z ogonkami i bez — teksty linków bywają w obu formach
+        "kliknij tutaj", "kliknij", "tutaj", "więcej", "wiecej",
+        "czytaj więcej", "czytaj wiecej",
         "link", "kliknij tu", "click here", "here", "read more", "more",
-        "dalej", "sprawdz", "pobierz", "download",
+        "dalej", "sprawdź", "sprawdz", "pobierz", "download",
     }
 
     def validate(self, soup: BeautifulSoup, url: str = "") -> list[Issue]:
         """
-        Uruchamia wszystkie checkery i zwraca liste Issues.
-        Kazdy Issue ma unikalny id w formacie 'c{kryterium}-{n}'.
+        Uruchamia wszystkie checkery i zwraca listę Issues.
+        Każdy Issue ma unikalny id w formacie 'c{kryterium}-{n}'.
         """
         all_issues: list[Issue] = []
 
@@ -189,6 +204,8 @@ class WCAGValidator:
         for checker in checkers:
             try:
                 issues = checker(soup)
+                for issue in issues:
+                    issue.rule_id = checker.__name__.removeprefix("check_")
                 all_issues.extend(issues)
             except Exception:
                 pass  # Checker nie blokuje pozostalych
@@ -222,16 +239,16 @@ class WCAGValidator:
                 html_after = str(img).replace(">", ' alt="[OPIS OBRAZU]">', 1) if "alt" not in str(img) else snippet
                 issues.append(Issue(
                     id="",
-                    wcag_criterion="1.1.1 Tresc nietekstowa",
+                    wcag_criterion="1.1.1 Treść nietekstowa",
                     severity="critical",
                     description=(
                         f"Obraz nie posiada atrybutu alt. "
-                        f"Uzytkownicy czytnikow ekranu nie otrzymaja zadnej informacji o tym obrazie."
+                        f"Użytkownicy czytników ekranu nie otrzymają żadnej informacji o tym obrazie."
                         + (f" (src: {src[:60]})" if src else "")
                     ),
                     recommendation=(
-                        "Dodaj atrybut alt z krotkim opisem obrazu. "
-                        "Jesli obraz jest dekoracyjny, uzyj alt=\"\"."
+                        "Dodaj atrybut alt z krótkim opisem obrazu. "
+                        "Jeśli obraz jest dekoracyjny, użyj alt=\"\"."
                     ),
                     affected_elements=[{
                         "tag": "img",
@@ -246,15 +263,15 @@ class WCAGValidator:
                     link_href = parent.get("href", "")
                     issues.append(Issue(
                         id="",
-                        wcag_criterion="1.1.1 Tresc nietekstowa",
+                        wcag_criterion="1.1.1 Treść nietekstowa",
                         severity="critical",
                         description=(
-                            "Obraz wewnatrz linku ma alt=\"\", ale link nie zawiera tekstu. "
-                            "Czytnik ekranu nie powie uzytkownikowi dokad prowadzi ten link."
+                            "Obraz wewnątrz linku ma alt=\"\", ale link nie zawiera tekstu. "
+                            "Czytnik ekranu nie powie użytkownikowi dokąd prowadzi ten link."
                         ),
                         recommendation=(
-                            f"Dodaj opisowy tekst alt do obrazu wewnatrz linku "
-                            f"(np. alt=\"Strona glowna\"). "
+                            f"Dodaj opisowy tekst alt do obrazu wewnątrz linku "
+                            f"(np. alt=\"Strona główna\"). "
                             f"Cel linku: {link_href[:80]}"
                         ),
                         affected_elements=[{
@@ -280,12 +297,12 @@ class WCAGValidator:
                 wcag_criterion="1.3.1 Informacje i relacje",
                 severity="major",
                 description=(
-                    "Strona nie zawiera zadnych naglowkow (h1-h6). "
-                    "Struktura naglowkow jest kluczowa dla nawigacji czytnikami ekranu."
+                    "Strona nie zawiera żadnych nagłówków (h1-h6). "
+                    "Struktura nagłówków jest kluczowa dla nawigacji czytnikami ekranu."
                 ),
                 recommendation=(
-                    "Dodaj hierarchie naglowkow. Zacznij od jednego <h1> "
-                    "z tytulem strony, nastepnie uzyj h2, h3 dla kolejnych sekcji."
+                    "Dodaj hierarchię nagłówków. Zacznij od jednego <h1> "
+                    "z tytułem strony, następnie użyj h2, h3 dla kolejnych sekcji."
                 ),
                 affected_elements=[],
             ))
@@ -304,12 +321,12 @@ class WCAGValidator:
                     wcag_criterion="1.3.1 Informacje i relacje",
                     severity="major",
                     description=(
-                        "Tabela danych nie zawiera komorek naglowkowych (<th>). "
-                        "Czytniki ekranu nie beda w stanie skojarzyc danych z naglowkami."
+                        "Tabela danych nie zawiera komórek nagłówkowych (<th>). "
+                        "Czytniki ekranu nie będą w stanie skojarzyć danych z nagłówkami."
                     ),
                     recommendation=(
-                        "Dodaj <th> dla naglowkow kolumn i/lub wierszy. "
-                        "Uzyj atrybutu scope=\"col\" lub scope=\"row\"."
+                        "Dodaj <th> dla nagłówków kolumn i/lub wierszy. "
+                        "Użyj atrybutu scope=\"col\" lub scope=\"row\"."
                     ),
                     affected_elements=[{
                         "tag": "table",
@@ -331,13 +348,13 @@ class WCAGValidator:
                 wcag_criterion="1.3.1 Informacje i relacje",
                 severity="minor",
                 description=(
-                    f"Znaleziono {len(bullet_like)} akapity zaczynajace sie "
-                    f"od znaku myslnika/punktu — mozliwe ze lista nie jest "
+                    f"Znaleziono {len(bullet_like)} akapity zaczynające się "
+                    f"od znaku myślnika/punktu — możliwe, że lista nie jest "
                     f"zakodowana semantycznie jako <ul>/<ol>."
                 ),
                 recommendation=(
-                    "Uzyj semantycznego znacznika <ul> lub <ol> zamiast "
-                    "akapitow z recznym formatowaniem punktow."
+                    "Użyj semantycznego znacznika <ul> lub <ol> zamiast "
+                    "akapitów z ręcznym formatowaniem punktów."
                 ),
                 affected_elements=[{
                     "tag": "p",
@@ -365,17 +382,17 @@ class WCAGValidator:
         if len(abs_elements) >= 3:
             issues.append(Issue(
                 id="",
-                wcag_criterion="1.3.2 Znaczaca kolejnosc",
+                wcag_criterion="1.3.2 Znacząca kolejność",
                 severity="warning",
                 description=(
-                    f"Znaleziono {len(abs_elements)} elementow z position:absolute "
-                    f"bez atrybutow ARIA. Moze to zaburzac logiczna kolejnosc "
-                    f"czytania dla technologii asystujacych."
+                    f"Znaleziono {len(abs_elements)} elementów z position:absolute "
+                    f"bez atrybutów ARIA. Może to zaburzać logiczna kolejność "
+                    f"czytania dla technologii asystujących."
                 ),
                 recommendation=(
-                    "Upewnij sie, ze kolejnosc w kodzie HTML odzwierciedla "
-                    "logiczna kolejnosc czytania. Rozważ dodanie role i aria-label "
-                    "do elementow absolutnie pozycjonowanych."
+                    "Upewnij się, że kolejność w kodzie HTML odzwierciedla "
+                    "logiczna kolejność czytania. Rozważ dodanie role i aria-label "
+                    "do elementów absolutnie pozycjonowanych."
                 ),
                 affected_elements=[{
                     "tag": abs_elements[0].name,
@@ -402,10 +419,10 @@ class WCAGValidator:
                     severity="major",
                     description=(
                         "Wykryto potencjalne blokowanie orientacji ekranu w CSS. "
-                        "Tresc nie powinna byc ograniczona do jednej orientacji (portrait/landscape)."
+                        "Treść nie powinna być ograniczona do jednej orientacji (portrait/landscape)."
                     ),
                     recommendation=(
-                        "Usun blokade orientacji z CSS. Tresc musi byc dostepna "
+                        "Usuń blokadę orientacji z CSS. Treść musi być dostępna "
                         "zarówno w trybie pionowym jak i poziomym."
                     ),
                     affected_elements=[],
@@ -442,9 +459,9 @@ class WCAGValidator:
                         wcag_criterion="1.3.5 Cel pola formularza",
                         severity="minor",
                         description=(
-                            f"Pole '{name}' moze byc polem '{keyword}', ale nie ma "
+                            f"Pole '{name}' może być polem '{keyword}', ale nie ma "
                             f"atrybutu autocomplete. Brak autocomplete utrudnia "
-                            f"uzywanie menedjera hasel i autouzupelniania."
+                            f"używanie menedżera haseł i autouzupełniania."
                         ),
                         recommendation=(
                             f"Dodaj autocomplete=\"{ac_val}\" do tego pola formularza."
@@ -475,17 +492,17 @@ class WCAGValidator:
                 if not has_other:
                     issues.append(Issue(
                         id="",
-                        wcag_criterion="1.4.1 Uzycie koloru",
+                        wcag_criterion="1.4.1 Użycie koloru",
                         severity="major",
                         description=(
-                            "Link ma wylaczone podkreslenie (text-decoration:none) "
-                            "bez zadnej innej wizualnej cechy odrozniajace go od "
-                            "otaczajacego tekstu. Uzytkownicy z zaburzeniami percepcji "
-                            "koloru nie beda mogli zidentyfikowac linku."
+                            "Link ma wyłączone podkreślenie (text-decoration:none) "
+                            "bez żadnej innej wizualnej cechy odróżniające go od "
+                            "otaczającego tekstu. Użytkownicy z zaburzeniami percepcji "
+                            "koloru nie będą mogli zidentyfikować linku."
                         ),
                         recommendation=(
-                            "Dodaj inne oznaczenie wizualne: podkreslenie, "
-                            "obramowanie, pogrubienie lub ikone. "
+                            "Dodaj inne oznaczenie wizualne: podkreślenie, "
+                            "obramowanie, pogrubienie lub ikonę. "
                             "Sam kolor nie wystarczy jako jedyne oznaczenie."
                         ),
                         affected_elements=[{
@@ -544,14 +561,14 @@ class WCAGValidator:
                     wcag_criterion="1.4.3 Kontrast (minimalny)",
                     severity="major",
                     description=(
-                        f"Niewystarczajacy kontrast tekstu: {ratio:.2f}:1 "
+                        f"Niewystarczający kontrast tekstu: {ratio:.2f}:1 "
                         f"(wymagane minimum: {threshold}:1). "
-                        f"Kolor tekstu: #{fg}, tlo: #{bg}."
+                        f"Kolor tekstu: #{fg}, tło: #{bg}."
                     ),
                     recommendation=(
-                        f"Zmien kolor tekstu lub tla tak, aby wspolczynnik "
-                        f"kontrastu wynosil co najmniej {threshold}:1. "
-                        f"Aktualny wspolczynnik: {ratio:.2f}:1."
+                        f"Zmień kolor tekstu lub tła tak, aby współczynnik "
+                        f"kontrastu wynosił co najmniej {threshold}:1. "
+                        f"Aktualny współczynnik: {ratio:.2f}:1."
                     ),
                     affected_elements=[{
                         "tag": tag_name,
@@ -589,13 +606,13 @@ class WCAGValidator:
                     severity="critical",
                     description=(
                         f"Element <{tag}> ma zdarzenie onclick, ale nie jest "
-                        f"dostepny z klawiatury (brak role ani tabindex). "
-                        f"Uzytkownicy bez myszy nie beda mogli go aktywowac."
+                        f"dostępny z klawiatury (brak role ani tabindex). "
+                        f"Użytkownicy bez myszy nie będą mogli go aktywować."
                     ),
                     recommendation=(
-                        f"Zamien <{tag}> na <button> lub dodaj "
-                        f"role=\"button\" tabindex=\"0\" oraz obsluge "
-                        f"zdarzen keydown (Enter, Spacja)."
+                        f"Zamień <{tag}> na <button> lub dodaj "
+                        f"role=\"button\" tabindex=\"0\" oraz obsługę "
+                        f"zdarzeń keydown (Enter, Spacja)."
                     ),
                     affected_elements=[{
                         "tag": tag,
@@ -614,11 +631,11 @@ class WCAGValidator:
                     severity="major",
                     description=(
                         "Link z href=\"javascript:void(0)\" bez roli i etykiety. "
-                        "Moze byc niedostepny dla technologii asystujacych."
+                        "Może być niedostępny dla technologii asystujących."
                     ),
                     recommendation=(
-                        "Uzyj <button> zamiast <a href='javascript:'> "
-                        "dla elementow aktywowanych JS."
+                        "Użyj <button> zamiast <a href='javascript:'> "
+                        "dla elementów aktywowanych JS."
                     ),
                     affected_elements=[{
                         "tag": "a",
@@ -643,7 +660,9 @@ class WCAGValidator:
                 text = a.get_text(strip=True).lower()
                 aria = a.get("aria-label", "").lower()
                 if any(kw in text + aria for kw in (
-                    "skip", "przejdz", "pomij", "tresc", "content", "main",
+                    # z ogonkami i bez — teksty linków bywają w obu formach
+                    "skip", "przejdź", "przejdz", "pomiń", "pomij", "treści", "tresc",
+                    "content", "main",
                 )):
                     has_skip_link = True
                     break
@@ -657,17 +676,17 @@ class WCAGValidator:
         if not has_skip_link and has_nav and not has_main:
             issues.append(Issue(
                 id="",
-                wcag_criterion="2.4.1 Mozliwosc pominiecia blokow",
+                wcag_criterion="2.4.1 Możliwość pominięcia bloków",
                 severity="major",
                 description=(
                     "Brak mechanizmu pomijania nawigacji (skip-link lub <main>). "
-                    "Uzytkownicy klawiatury i czytnikow ekranu sa zmuszeni "
-                    "przechodzic przez cala nawigacje na kazdej stronie."
+                    "Użytkownicy klawiatury i czytników ekranu są zmuszeni "
+                    "przechodzić przez cała nawigacje na każdej stronie."
                 ),
                 recommendation=(
-                    "Dodaj skip-link na poczatku strony: "
-                    "<a href='#main-content'>Przejdz do tresci</a> "
-                    "lub oznacz glowna tresc znacznikiem <main id='main-content'>."
+                    "Dodaj skip-link na początku strony: "
+                    "<a href='#main-content'>Przejdź do treści</a> "
+                    "lub oznacz główna treść znacznikiem <main id='main-content'>."
                 ),
                 affected_elements=[],
             ))
@@ -684,16 +703,16 @@ class WCAGValidator:
         if not title_tag or not title_tag.get_text(strip=True):
             issues.append(Issue(
                 id="",
-                wcag_criterion="2.4.2 Tytul strony",
+                wcag_criterion="2.4.2 Tytuł strony",
                 severity="critical",
                 description=(
-                    "Strona nie ma tytulu (<title>) lub tytul jest pusty. "
-                    "Tytul jest pierwsza informacja odczytywana przez czytnik ekranu "
-                    "i jest kluczowy do identyfikacji zakladki przegladarki."
+                    "Strona nie ma tytułu (<title>) lub tytuł jest pusty. "
+                    "Tytuł jest pierwsza informacja odczytywana przez czytnik ekranu "
+                    "i jest kluczowy do identyfikacji zakładki przeglądarki."
                 ),
                 recommendation=(
                     "Dodaj znacznik <title> w sekcji <head> z unikalnym, "
-                    "opisowym tytulem strony, np. "
+                    "opisowym tytułem strony, np. "
                     "<title>Nazwa strony — Nazwa serwisu</title>"
                 ),
                 affected_elements=[],
@@ -720,17 +739,17 @@ class WCAGValidator:
         if positive_ti_elements:
             issues.append(Issue(
                 id="",
-                wcag_criterion="2.4.3 Kolejnosc fokusu",
+                wcag_criterion="2.4.3 Kolejność fokusu",
                 severity="major",
                 description=(
-                    f"Znaleziono {len(positive_ti_elements)} elementow "
+                    f"Znaleziono {len(positive_ti_elements)} elementów "
                     f"z tabindex > 0 (np. tabindex=\"{positive_ti_elements[0].get('tabindex')}\"). "
-                    f"Uzycie tabindex > 0 zaburza naturalna kolejnosc fokusa "
-                    f"i moze byc mylacoce dla uzytkownikow klawiatury."
+                    f"Użycie tabindex > 0 zaburza naturalna kolejność fokusa "
+                    f"i może być mylące dla użytkowników klawiatury."
                 ),
                 recommendation=(
-                    "Uzyj tabindex=\"0\" lub tabindex=\"-1\" zamiast wartosci > 0. "
-                    "Kolejnosc fokusa powinna wynikac z kolejnosci elementow w kodzie HTML."
+                    "Użyj tabindex=\"0\" lub tabindex=\"-1\" zamiast wartości > 0. "
+                    "Kolejność fokusa powinna wynikać z kolejności elementów w kodzie HTML."
                 ),
                 affected_elements=[{
                     "tag": positive_ti_elements[0].name,
@@ -771,14 +790,14 @@ class WCAGValidator:
                 if not has_img and not has_svg and not aria_desc:
                     issues.append(Issue(
                         id="",
-                        wcag_criterion="2.4.4 Cel linku (w kontekscie)",
+                        wcag_criterion="2.4.4 Cel linku (w kontekście)",
                         severity="critical",
                         description=(
                             f"Link jest pusty — nie ma tekstu ani etykiety ARIA. "
                             f"Czytnik ekranu poda tylko URL: {href[:80]}"
                         ),
                         recommendation=(
-                            "Dodaj opisowy tekst do linku lub uzyj "
+                            "Dodaj opisowy tekst do linku lub użyj "
                             "aria-label=\"Opis celu linku\"."
                         ),
                         affected_elements=[{
@@ -790,16 +809,16 @@ class WCAGValidator:
             elif effective_label in self.GENERIC_LINK_TEXTS:
                 issues.append(Issue(
                     id="",
-                    wcag_criterion="2.4.4 Cel linku (w kontekscie)",
+                    wcag_criterion="2.4.4 Cel linku (w kontekście)",
                     severity="major",
                     description=(
                         f"Link zawiera nieopisowy tekst: \"{text}\". "
-                        f"Uzytkownicy czytnikow ekranu przegladajacy liste linkow "
-                        f"nie beda wiedziec dokad prowadzi ten link."
+                        f"Użytkownicy czytników ekranu przeglądający listę linków "
+                        f"nie będą wiedzieć dokąd prowadzi ten link."
                     ),
                     recommendation=(
-                        f"Zastap tekst linku opisowym sformulowaniem, np. "
-                        f"\"Czytaj wiecej o [temacie]\" lub dodaj "
+                        f"Zastąp tekst linku opisowym sformułowaniem, np. "
+                        f"\"Czytaj więcej o [temacie]\" lub dodaj "
                         f"aria-label=\"Opis celu linku\"."
                     ),
                     affected_elements=[{
@@ -822,16 +841,16 @@ class WCAGValidator:
             if not h.get_text(strip=True) and not h.get("aria-label"):
                 issues.append(Issue(
                     id="",
-                    wcag_criterion="2.4.6 Naglowki i etykiety",
+                    wcag_criterion="2.4.6 Nagłówki i etykiety",
                     severity="major",
                     description=(
-                        f"Pusty naglowek <{h.name}>. "
-                        f"Puste naglowki myla uzytkownikow czytnikow ekranu "
-                        f"przegladajacych strukture strony."
+                        f"Pusty nagłówek <{h.name}>. "
+                        f"Puste nagłówki mylą użytkowników czytników ekranu "
+                        f"przeglądających strukturę strony."
                     ),
                     recommendation=(
-                        f"Usun pusty znacznik <{h.name}> lub dodaj "
-                        f"opisowy tekst naglowka."
+                        f"Usuń pusty znacznik <{h.name}> lub dodaj "
+                        f"opisowy tekst nagłówka."
                     ),
                     affected_elements=[{
                         "tag": h.name,
@@ -845,15 +864,15 @@ class WCAGValidator:
         if len(h1_list) > 1:
             issues.append(Issue(
                 id="",
-                wcag_criterion="2.4.6 Naglowki i etykiety",
+                wcag_criterion="2.4.6 Nagłówki i etykiety",
                 severity="minor",
                 description=(
-                    f"Strona zawiera {len(h1_list)} naglowkow <h1>. "
-                    f"Najlepsza praktyka: jeden <h1> jako glowny tytul strony."
+                    f"Strona zawiera {len(h1_list)} nagłówków <h1>. "
+                    f"Najlepsza praktyka: jeden <h1> jako główny tytuł strony."
                 ),
                 recommendation=(
-                    "Zostaw jeden <h1> jako glowny tytul strony. "
-                    "Pozostale naglowki zmien na <h2> lub nizszy poziom."
+                    "Zostaw jeden <h1> jako główny tytuł strony. "
+                    "Pozostałe nagłówki zmień na <h2> lub niższy poziom."
                 ),
                 affected_elements=[{
                     "tag": "h1",
@@ -870,17 +889,17 @@ class WCAGValidator:
             if heading_levels[i] - heading_levels[i - 1] > 1:
                 issues.append(Issue(
                     id="",
-                    wcag_criterion="2.4.6 Naglowki i etykiety",
+                    wcag_criterion="2.4.6 Nagłówki i etykiety",
                     severity="minor",
                     description=(
-                        f"Hierarchia naglowkow ma pominiety poziom: "
+                        f"Hierarchia nagłówków ma pominięty poziom: "
                         f"h{heading_levels[i-1]} → h{heading_levels[i]}. "
-                        f"Pomijanie poziomow naglowkow moze mylic uzytkownikow "
-                        f"czytnikow ekranu."
+                        f"Pomijanie poziomów nagłówków może mylić użytkowników "
+                        f"czytników ekranu."
                     ),
                     recommendation=(
-                        f"Uzyj h{heading_levels[i-1]+1} zamiast h{heading_levels[i]}, "
-                        f"lub dodaj brakujacy posredni naglowek."
+                        f"Użyj h{heading_levels[i-1]+1} zamiast h{heading_levels[i]}, "
+                        f"lub dodaj brakujący pośredni nagłówek."
                     ),
                     affected_elements=[],
                 ))
@@ -900,16 +919,16 @@ class WCAGValidator:
             if not lang:
                 issues.append(Issue(
                     id="",
-                    wcag_criterion="3.1.1 Jezyk strony",
+                    wcag_criterion="3.1.1 Język strony",
                     severity="critical",
                     description=(
                         "Element <html> nie ma atrybutu lang. "
-                        "Czytniki ekranu nie beda wiedziec, w jakim jezyku "
-                        "czytac zawartosc strony."
+                        "Czytniki ekranu nie będą wiedzieć, w jakim języku "
+                        "czytać zawartość strony."
                     ),
                     recommendation=(
                         "Dodaj atrybut lang do elementu <html>, np. "
-                        "<html lang=\"pl\"> dla jezyka polskiego."
+                        "<html lang=\"pl\"> dla języka polskiego."
                     ),
                     affected_elements=[{
                         "tag": "html",
@@ -920,15 +939,15 @@ class WCAGValidator:
             elif not re.match(r"^[a-z]{2,3}(-[A-Za-z]{2,})?$", lang):
                 issues.append(Issue(
                     id="",
-                    wcag_criterion="3.1.1 Jezyk strony",
+                    wcag_criterion="3.1.1 Język strony",
                     severity="major",
                     description=(
-                        f"Atrybut lang ma niepoprawna wartosc: \"{lang}\". "
-                        f"Wartosc powinna byc kodem BCP 47 (np. \"pl\", \"en\", \"en-US\")."
+                        f"Atrybut lang ma niepoprawna wartość: \"{lang}\". "
+                        f"Wartość powinna być kodem BCP 47 (np. \"pl\", \"en\", \"en-US\")."
                     ),
                     recommendation=(
-                        f"Zmien lang=\"{lang}\" na poprawny kod BCP 47, "
-                        f"np. lang=\"pl\" dla jezyka polskiego."
+                        f"Zmień lang=\"{lang}\" na poprawny kod BCP 47, "
+                        f"np. lang=\"pl\" dla języka polskiego."
                     ),
                     affected_elements=[{
                         "tag": "html",
@@ -952,11 +971,11 @@ class WCAGValidator:
                 if not re.match(r"^[a-z]{2,3}(-[A-Za-z]{2,})?$", lang):
                     issues.append(Issue(
                         id="",
-                        wcag_criterion="3.1.2 Jezyk czesci",
+                        wcag_criterion="3.1.2 Język części",
                         severity="minor",
                         description=(
                             f"Element <{el.name}> ma niepoprawny atrybut lang=\"{lang}\". "
-                            f"Atrybuty lang musza byc poprawnymi kodami BCP 47."
+                            f"Atrybuty lang muszą być poprawnymi kodami BCP 47."
                         ),
                         recommendation=(
                             f"Popraw lang=\"{lang}\" na poprawny kod BCP 47."
@@ -985,14 +1004,14 @@ class WCAGValidator:
                     wcag_criterion="3.2.1 Po otrzymaniu fokusu",
                     severity="critical",
                     description=(
-                        f"Element <{el.name}> ma zdarzenie onfocus, ktore moze "
-                        f"powodowac zmiane kontekstu (nawigacja, submit). "
-                        f"Otrzymanie fokusu nie powinno inicjowac zadnych akcji."
+                        f"Element <{el.name}> ma zdarzenie onfocus, które może "
+                        f"powodować zmiane kontekstu (nawigacja, submit). "
+                        f"Otrzymanie fokusu nie powinno inicjować żadnych akcji."
                     ),
                     recommendation=(
-                        "Usun automatyczna akcje z onfocus. "
-                        "Inicjowanie zmian (nawigacja, submit) powinno byc "
-                        "wyzwalane tylko przez swiadoma akcje uzytkownika."
+                        "Usuń automatyczna akcje z onfocus. "
+                        "Inicjowanie zmian (nawigacja, submit) powinno być "
+                        "wyzwalane tylko przez świadoma akcje użytkownika."
                     ),
                     affected_elements=[{
                         "tag": el.name,
@@ -1029,16 +1048,16 @@ class WCAGValidator:
             if not has_error_handling:
                 issues.append(Issue(
                     id="",
-                    wcag_criterion="3.3.1 Identyfikacja bledow",
+                    wcag_criterion="3.3.1 Identyfikacja błędów",
                     severity="major",
                     description=(
-                        f"Pole obowiazkowe ({inp.name}) nie ma "
-                        f"powiazanego komunikatu o bledzie (aria-describedby) "
+                        f"Pole obowiązkowe ({inp.name}) nie ma "
+                        f"powiązanego komunikatu o błędzie (aria-describedby) "
                         f"ani mechanizmu identyfikacji niepoprawnych danych."
                     ),
                     recommendation=(
-                        "Dodaj aria-describedby wskazujacy na element z komunikatem bledu. "
-                        "Przy blednej wartosci ustaw aria-invalid=\"true\"."
+                        "Dodaj aria-describedby wskazujący na element z komunikatem błędu. "
+                        "Przy błędnej wartości ustaw aria-invalid=\"true\"."
                     ),
                     affected_elements=[{
                         "tag": inp.name,
@@ -1097,12 +1116,12 @@ class WCAGValidator:
                     wcag_criterion="3.3.2 Etykiety lub instrukcje",
                     severity="minor",
                     description=(
-                        f"Pole ({inp.name}) ma etykiete tylko w atrybucie title=\"{inp.get('title')}\". "
-                        f"Atrybut title nie jest zawsze prezentowany przez technologie asystujace."
+                        f"Pole ({inp.name}) ma etykietę tylko w atrybucie title=\"{inp.get('title')}\". "
+                        f"Atrybut title nie jest zawsze prezentowany przez technologie asystujące."
                     ),
                     recommendation=(
-                        "Uzyj <label for=\"...\"> lub aria-label zamiast "
-                        "polegania wylacznie na atrybucie title."
+                        "Użyj <label for=\"...\"> lub aria-label zamiast "
+                        "polegania wyłącznie na atrybucie title."
                     ),
                     affected_elements=[{
                         "tag": inp.name,
@@ -1121,8 +1140,8 @@ class WCAGValidator:
                     description=(
                         f"Pole formularza ({inp.name}"
                         + (f", placeholder=\"{placeholder}\"" if placeholder else "")
-                        + f") nie ma dostepnej etykiety. "
-                        f"Uzytkownicy czytnikow ekranu nie beda wiedziec co wpisac."
+                        + f") nie ma dostępnej etykiety. "
+                        f"Użytkownicy czytników ekranu nie będą wiedzieć co wpisać."
                     ),
                     recommendation=(
                         "Dodaj <label for=\"id_pola\">Etykieta</label> lub "
@@ -1160,12 +1179,12 @@ class WCAGValidator:
                 severity="major",
                 description=(
                     f"Zduplikowany atrybut id=\"{eid}\". "
-                    f"Duplikaty ID powoduja nieoczekiwane zachowanie przy "
-                    f"uzywaniu ARIA i JavaScript."
+                    f"Duplikaty ID powodują nieoczekiwane zachowanie przy "
+                    f"używaniu ARIA i JavaScript."
                 ),
                 recommendation=(
-                    f"Upewnij sie, ze kazdy id jest unikalny w obrebie dokumentu. "
-                    f"Zmien jedna z instancji id=\"{eid}\"."
+                    f"Upewnij się, że każdy id jest unikalny w obrębie dokumentu. "
+                    f"Zmień jedna z instancji id=\"{eid}\"."
                 ),
                 affected_elements=[{
                     "tag": el.name,
@@ -1190,14 +1209,14 @@ class WCAGValidator:
             if not _has_accessible_name(btn):
                 issues.append(Issue(
                     id="",
-                    wcag_criterion="4.1.2 Nazwa, rola, wartosc",
+                    wcag_criterion="4.1.2 Nazwa, rola, wartość",
                     severity="critical",
                     description=(
-                        "Przycisk (<button>) nie ma dostepnej nazwy. "
-                        "Czytnik ekranu powie jedynie \"przycisk\" bez zadnego opisu."
+                        "Przycisk (<button>) nie ma dostępnej nazwy. "
+                        "Czytnik ekranu powie jedynie \"przycisk\" bez żadnego opisu."
                     ),
                     recommendation=(
-                        "Dodaj tekst wewnatrz przycisku, aria-label lub aria-labelledby."
+                        "Dodaj tekst wewnątrz przycisku, aria-label lub aria-labelledby."
                     ),
                     affected_elements=[{
                         "tag": "button",
@@ -1225,7 +1244,7 @@ class WCAGValidator:
                     if el.get(required_prop) is None:
                         issues.append(Issue(
                             id="",
-                            wcag_criterion="4.1.2 Nazwa, rola, wartosc",
+                            wcag_criterion="4.1.2 Nazwa, rola, wartość",
                             severity="major",
                             description=(
                                 f"Element z role=\"{role}\" nie ma wymaganego "
@@ -1250,11 +1269,11 @@ class WCAGValidator:
             if not img_input.get("alt") and not img_input.get("aria-label"):
                 issues.append(Issue(
                     id="",
-                    wcag_criterion="4.1.2 Nazwa, rola, wartosc",
+                    wcag_criterion="4.1.2 Nazwa, rola, wartość",
                     severity="critical",
                     description=(
                         "<input type=\"image\"> nie ma atrybutu alt. "
-                        "Przycisk graficzny musi miec opis tekstowy."
+                        "Przycisk graficzny musi mieć opis tekstowy."
                     ),
                     recommendation=(
                         "Dodaj alt=\"Opis funkcji przycisku\" do "

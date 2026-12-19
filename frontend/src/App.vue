@@ -1,15 +1,4 @@
 <template>
-  <!--
-    App.vue — Root komponent z globalnym layoutem
-    WCAG 2.1 AA:
-      ✅ 2.4.1  — Skip link (pomijanie nawigacji)
-      ✅ 2.4.2  — Unikalny tytuł strony (router.beforeEach)
-      ✅ 2.4.5  — Wiele dróg nawigacji (nav + skip-link)
-      ✅ 1.4.3  — Kontrast linków na tle primary >= 4.5:1
-      ✅ 2.4.7  — Focus visible na wszystkich elementach interaktywnych
-      ✅ 4.1.2  — aria-label na <nav>, aria-current="page" na aktywnym linku
-  -->
-
   <!-- Skip navigation link — WCAG 2.4.1 -->
   <a href="#main-content" class="skip-link">Przejdź do głównej treści</a>
 
@@ -20,7 +9,7 @@
     role="alert"
     aria-live="assertive"
   >
-    ⚠️ Backend niedostępny — uruchom <code>start.bat</code> lub sprawdź port 8000.
+    Serwer analizy nie odpowiada. Zamknij i uruchom aplikację ponownie.
     <button class="backend-banner__retry" @click="checkBackend">Spróbuj ponownie</button>
   </div>
 
@@ -44,14 +33,14 @@
             class="app-header__logo-icon"
             aria-hidden="true"
             focusable="false"
-            width="32"
-            height="32"
+            width="28"
+            height="28"
             viewBox="0 0 32 32"
             fill="none"
           >
-            <rect width="32" height="32" rx="8" fill="white" fill-opacity="0.2"/>
-            <circle cx="16" cy="16" r="7" stroke="white" stroke-width="2.5" fill="none"/>
-            <path d="M16 10v6M16 18v2" stroke="white" stroke-width="2" stroke-linecap="round"/>
+            <rect width="32" height="32" rx="8" fill="var(--color-primary)"/>
+            <circle cx="16" cy="16" r="7" stroke="var(--color-text-inverse)" stroke-width="2.5" fill="none"/>
+            <path d="M16 10v6M16 18v2" stroke="var(--color-text-inverse)" stroke-width="2" stroke-linecap="round"/>
           </svg>
           <span class="app-header__logo-text">WCAG Analyzer</span>
         </router-link>
@@ -66,7 +55,7 @@
                 :class="{ 'app-nav__link--active': route.name === 'home' }"
                 :aria-current="route.name === 'home' ? 'page' : undefined"
               >
-                Strona główna
+                Audyt
               </router-link>
             </li>
             <li>
@@ -76,20 +65,29 @@
                 :class="{ 'app-nav__link--active': route.name === 'analysis' }"
                 :aria-current="route.name === 'analysis' ? 'page' : undefined"
               >
-                Analiza
+                Raport
               </router-link>
             </li>
           </ul>
         </nav>
 
-        <!-- CTA Button — widoczny na większych ekranach -->
-        <router-link
-          to="/analysis"
-          class="app-header__cta"
-          :aria-current="route.name === 'analysis' ? 'page' : undefined"
+        <button
+          type="button"
+          class="theme-toggle"
+          :aria-pressed="ui.darkMode ? 'true' : 'false'"
+          :title="ui.darkMode ? 'Jasny motyw' : 'Ciemny motyw'"
+          @click="ui.toggleDarkMode"
         >
-          Nowa Analiza
-        </router-link>
+          <span class="sr-only">Ciemny motyw</span>
+          <!-- księżyc w jasnym motywie, słońce w ciemnym -->
+          <svg v-if="!ui.darkMode" aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          </svg>
+          <svg v-else aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2"/>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
 
       </div>
     </header>
@@ -108,22 +106,8 @@
       </router-view>
     </main>
 
-    <!-- ====================================================
-         STOPKA GLOBALNA
-    ==================================================== -->
-    <footer class="app-footer" role="contentinfo">
-      <div class="app-footer__inner">
-        <p class="app-footer__copy">
-          &copy; 2026 WCAG 2.1 AA Analyzer.
-          Narzędzie open-source do lokalnej analizy dostępności.
-        </p>
-        <nav class="app-footer__nav" aria-label="Linki w stopce">
-          <ul role="list">
-            <li><router-link to="/">Strona główna</router-link></li>
-            <li><router-link to="/analysis">Analiza</router-link></li>
-          </ul>
-        </nav>
-      </div>
+    <footer class="app-footer">
+      <UpdateCheck />
     </footer>
 
   </div>
@@ -133,17 +117,24 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAnalysisStore } from '@/stores/analysisStore'
+import { useUiStore } from '@/stores/uiStore'
+import { getApiToken } from '@/services/api'
+import UpdateCheck from '@/components/ui/UpdateCheck.vue'
 
 /** Reaktywny obiekt bieżącej trasy — używany do aria-current i klas aktywnych */
 const route = useRoute()
 const analysisStore = useAnalysisStore()
+const ui = useUiStore()
 
 /** Czy backend jest niedostępny */
 const backendOffline = ref(false)
 
 const checkBackend = async () => {
   try {
-    const res = await fetch('http://localhost:8000/api/health', { signal: AbortSignal.timeout(3000) })
+    const res = await fetch('/api/health', {
+      headers: { 'X-App-Token': await getApiToken() },
+      signal: AbortSignal.timeout(3000)
+    })
     backendOffline.value = !res.ok
     if (res.ok) {
       console.log('[App] Backend: OK')
@@ -155,7 +146,11 @@ const checkBackend = async () => {
   }
 }
 
-onMounted(checkBackend)
+onMounted(() => {
+  checkBackend()
+  if (window.pywebview?.api) ui.loadSavedTheme()
+  else window.addEventListener('pywebviewready', ui.loadSavedTheme, { once: true })
+})
 </script>
 
 <style scoped>
@@ -206,67 +201,60 @@ main:focus { outline: none; }
 }
 
 /* ============================================================
-   HEADER
+   HEADER — neutralne tło, działa w obu motywach
 ============================================================ */
 
+.app-footer {
+  max-width: var(--layout-max-width);
+  margin: 0 auto;
+  padding: var(--spacing-xl) var(--spacing-lg);
+  border-top: 1px solid var(--color-border-light);
+}
+
 .app-header {
-  background-color: var(--color-primary);
-  color: var(--color-text-inverse);
   position: sticky;
   top: 0;
   z-index: var(--z-sticky);
-  box-shadow: var(--shadow-md);
+  background-color: var(--color-background);
+  border-bottom: 1px solid var(--color-border-light);
 }
 
 .app-header__inner {
   max-width: var(--layout-max-width);
   margin: 0 auto;
   padding: 0 var(--spacing-lg);
-  height: var(--layout-header-height);
-
+  height: 56px;
   display: flex;
   align-items: center;
   gap: var(--spacing-xl);
 }
 
-/* ============================================================
-   LOGO
-============================================================ */
-
 .app-header__logo {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
-  text-decoration: none;
-  color: var(--color-text-inverse);
   flex-shrink: 0;
+  color: var(--color-text-primary);
+  text-decoration: none;
 }
+.app-header__logo:visited,
+.app-header__logo:hover { color: var(--color-text-primary); }
 
 .app-header__logo:focus-visible {
-  outline: 3px solid var(--color-text-inverse);
+  outline: var(--focus-outline);
   outline-offset: 4px;
   border-radius: var(--radius-sm);
 }
 
-.app-header__logo-icon {
-  flex-shrink: 0;
-}
+.app-header__logo-icon { flex-shrink: 0; }
 
 .app-header__logo-text {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
-  /* Kontrast biały na primary: 9.5:1 ✅ */
 }
 
-/* ============================================================
-   NAV
-   Linki: biały (#fff) na --color-primary (#0066cc) = 9.5:1 ✅
-============================================================ */
-
-.app-nav {
-  flex: 1;
-}
+.app-nav { flex: 1; }
 
 .app-nav__list {
   list-style: none;
@@ -276,83 +264,62 @@ main:focus { outline: none; }
   gap: var(--spacing-xs);
 }
 
-.app-nav__link {
+.app-nav__link,
+.app-nav__link:visited {
   display: inline-flex;
   align-items: center;
   padding: var(--spacing-xs) var(--spacing-md);
   border-radius: var(--radius-md);
-
-  color: var(--color-text-inverse);
+  color: var(--color-text-secondary);
   text-decoration: none;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-
-  opacity: 0.85;
-  transition:
-    opacity          var(--transition-fast),
-    background-color var(--transition-fast);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .app-nav__link:hover {
-  opacity: 1;
-  background-color: rgba(255, 255, 255, 0.15);
+  color: var(--color-text-primary);
+  background-color: var(--color-background-alt);
 }
 
-/* Aktywny link — WCAG aria-current="page" */
+/* aktywny: kolor + tło, nie tylko kolor (WCAG 1.4.1) */
 .app-nav__link--active,
-.app-nav__link.router-link-exact-active {
-  opacity: 1;
-  background-color: rgba(255, 255, 255, 0.2);
+.app-nav__link--active:visited {
+  color: var(--color-primary);
+  background-color: var(--color-primary-light);
   font-weight: var(--font-weight-semibold);
 }
 
-/* Focus visible — biały outline na tle primary ✅ */
 .app-nav__link:focus-visible {
-  outline: 3px solid var(--color-text-inverse);
+  outline: var(--focus-outline);
   outline-offset: 2px;
-  opacity: 1;
 }
 
-/* ============================================================
-   CTA BUTTON w headerze
-============================================================ */
-
-.app-header__cta {
+/* Przełącznik motywu */
+.theme-toggle {
   display: inline-flex;
   align-items: center;
-  padding: var(--spacing-xs) var(--spacing-lg);
-  margin-left: auto;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
-
-  background-color: var(--color-text-inverse);
-  color: var(--color-primary);
-  border: 2px solid var(--color-text-inverse);
+  padding: 0;
+  border: 1px solid var(--color-border-light);
   border-radius: var(--radius-md);
-
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  text-decoration: none;
-  white-space: nowrap;
-
-  transition:
-    background-color var(--transition-fast),
-    color            var(--transition-fast);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
-.app-header__cta:hover {
-  background-color: transparent;
-  color: var(--color-text-inverse);
+.theme-toggle:hover {
+  color: var(--color-text-primary);
+  background-color: var(--color-background-alt);
 }
 
-.app-header__cta:focus-visible {
-  outline: 3px solid var(--color-text-inverse);
-  outline-offset: 3px;
-}
-
-/* Ukryj CTA gdy jesteśmy już na /analysis */
-.app-header__cta[aria-current="page"] {
-  opacity: 0.6;
-  pointer-events: none;
+.theme-toggle:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: 2px;
 }
 
 /* ============================================================
@@ -378,87 +345,19 @@ main:focus { outline: none; }
 }
 
 /* ============================================================
-   STOPKA
-============================================================ */
-
-.app-footer {
-  background-color: var(--color-background-alt);
-  border-top: 1px solid var(--color-border-light);
-  padding: var(--spacing-lg) 0;
-}
-
-.app-footer__inner {
-  max-width: var(--layout-max-width);
-  margin: 0 auto;
-  padding: 0 var(--spacing-lg);
-
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-md);
-  flex-wrap: wrap;
-}
-
-.app-footer__copy {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
-/* Linki w stopce */
-.app-footer__nav ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  gap: var(--spacing-md);
-}
-
-.app-footer__nav a {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.app-footer__nav a:hover {
-  color: var(--color-primary);
-}
-
-.app-footer__nav a:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: var(--focus-outline-offset);
-  border-radius: 2px;
-}
-
-/* ============================================================
    RESPONSYWNOŚĆ
 ============================================================ */
 
-/* Mobile: ukryj tekst logo i CTA */
+/* Mobile */
 @media (max-width: 639px) {
   .app-header__inner {
     padding: 0 var(--spacing-md);
     gap: var(--spacing-md);
   }
 
-  .app-header__logo-text {
-    font-size: var(--font-size-base);
-  }
-
-  .app-header__cta {
-    display: none; /* Menu główne wystarczy */
-  }
-
   .app-nav__link {
     padding: var(--spacing-xs) var(--spacing-sm);
     font-size: var(--font-size-xs);
-  }
-
-  .app-footer__inner {
-    flex-direction: column;
-    text-align: center;
-    gap: var(--spacing-sm);
   }
 }
 
@@ -498,5 +397,5 @@ main:focus { outline: none; }
 }
 
 .backend-banner__retry:hover { background: rgba(255,255,255,0.4); }
-.backend-banner__retry:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.backend-banner__retry:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 </style>

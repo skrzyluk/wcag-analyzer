@@ -18,7 +18,7 @@ const routes = [
     name: 'home',
     component: HomeView,
     meta: {
-      title: 'WCAG 2.1 AA Analyzer — Strona główna',
+      title: 'Audyt — WCAG 2.1 AA Analyzer',
       description: 'Automatyczna analiza dostępności plików MHTML zgodna z WCAG 2.1 AA.'
     }
   },
@@ -27,7 +27,7 @@ const routes = [
     name: 'analysis',
     component: AnalysisView,
     meta: {
-      title: 'Nowa Analiza — WCAG 2.1 AA Analyzer',
+      title: 'Raport — WCAG 2.1 AA Analyzer',
       description: 'Wgraj plik MHTML i uruchom analizę zgodności z WCAG 2.1 AA.'
     }
   },

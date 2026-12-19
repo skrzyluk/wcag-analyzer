@@ -1,12 +1,12 @@
 """
 xlsx_report_generator.py - Budowanie pliku .xlsx z wynikami audytu WCAG 2.1 AA.
 
-Implementacja zgodna ze specyfikacja INSTRUKCJA_RAPORT_XLSX.md (wzor 1:1
-z pliku Audyt_WCAG_2_1_AA_PRZYKLAD.xlsx).
+Implementacja zgodna ze specyfikacja INSTRUKCJA_RAPORT_XLSX.md (wzór 1:1
+z pliku Audyt_WCAG_2_1_AA_PRZYKŁAD.xlsx).
 
 Struktura skoroszytu:
-  1..N  arkusze "tabela naruszen" (jeden na audytowana podstrone)
-  N+1   arkusz "Kolejnosc fokusa" (opcjonalny)
+  1..N  arkusze "tabela naruszeń" (jeden na audytowana podstronę)
+  N+1   arkusz "Kolejność fokusa" (opcjonalny)
   N+2   arkusz "Legenda" (statyczny boilerplate)
 """
 
@@ -19,7 +19,8 @@ import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from app.services.issue_mapper import ExcelRow, PageResult, SeparatorRow
+from app.data.report_texts import DISCLAIMER
+from app.services.issue_mapper import ExcelRow, PageResult, SeparatorRow, coverage_text
 from app.services.focus_order_analyzer import FocusStep
 
 if TYPE_CHECKING:
@@ -41,7 +42,7 @@ C_BORDER       = "CCCCCC"   # cienkie obramowanie
 STATUS_COLORS = {
     "KRYTYCZNE": "F4B084",
     "NOWE":      "E2EFDA",
-    "WSPOLNE":   "FFF2CC",
+    "WSPÓLNE":   "FFF2CC",
     "OK":        "C6EFCE",
 }
 
@@ -108,18 +109,18 @@ LEGEND_BLOCKS = [
         "header": ("Status wiersza", "Kolor", "Znaczenie"),
         "rows": [
             ("KRYTYCZNE", STATUS_COLORS["KRYTYCZNE"],
-             "Problem o bardzo wysokim wplywie na uzytkownikow. Wymaga "
-             "natychmiastowej naprawy — czesto blokuje funkcjonalnosc dla "
-             "uzytkownikow czytnikow ekranu lub klawiatury."),
+             "Problem o bardzo wysokim wpływie na użytkowników. Wymaga "
+             "natychmiastowej naprawy — często blokuje funkcjonalność dla "
+             "użytkowników czytników ekranu lub klawiatury."),
             ("NOWE", STATUS_COLORS["NOWE"],
              "Problem wykryty przy analizie konkretnej podstrony lub komponentu. "
              "Specyficzny dla danego obszaru aplikacji."),
-            ("WSPOLNE", STATUS_COLORS["WSPOLNE"],
-             "Problem wystepujacy na wielu podstronach. Przy naprawie wystarczy "
-             "zmienic jedno miejsce (np. szablon), aby rozwiazac go wszedzie."),
+            ("WSPÓLNE", STATUS_COLORS["WSPÓLNE"],
+             "Problem występujący na wielu podstronach. Przy naprawie wystarczy "
+             "zmienić jedno miejsce (np. szablon), aby rozwiązać go wszędzie."),
             ("OK", STATUS_COLORS["OK"],
              "Element zaimplementowany zgodnie ze standardem — warty "
-             "udokumentowania jako wzorzec do nasladowania."),
+             "udokumentowania jako wzorzec do naśladowania."),
         ],
     },
     {
@@ -127,47 +128,47 @@ LEGEND_BLOCKS = [
         "header": ("Poziom WCAG", "Kolor", "Znaczenie"),
         "rows": [
             ("A", LEVEL_COLORS["A"],
-             "Najnizszy poziom zgodnosci. Kryteria absolutnie konieczne — ich "
-             "naruszenie czyni tresc niedostepna dla duzych grup uzytkownikow."),
+             "Najniższy poziom zgodności. Kryteria absolutnie konieczne — ich "
+             "naruszenie czyni treść niedostępna dla dużych grup użytkowników."),
             ("AA", LEVEL_COLORS["AA"],
-             "Sredni poziom, standard dla sektora publicznego. Polska ustawa o "
-             "dostepnosci cyfrowej wymaga zgodnosci z WCAG 2.1 AA."),
+             "Średni poziom, standard dla sektora publicznego. Polska ustawa o "
+             "dostępności cyfrowej wymaga zgodności z WCAG 2.1 AA."),
             ("AAA", LEVEL_COLORS["AAA"],
-             "Najwyzszy poziom, czesto niemozliwy do osiagniecia w calosci. "
-             "Oznaczamy wylacznie gdy kryterium jest istotne kontekstowo."),
+             "Najwyższy poziom, często niemożliwy do osiągnięcia w całości. "
+             "Oznaczamy wyłącznie gdy kryterium jest istotne kontekstowo."),
         ],
     },
     {
         "kind": "plain",
-        "header": ("Kolumna raportu", "Dla kogo", "Zawartosc"),
+        "header": ("Kolumna raportu", "Dla kogo", "Zawartość"),
         "rows": [
             ("ID", "Audytor / PM",
              "Unikalny identyfikator wiersza problemu. Format: "
              "{PREFIKS}-R{runda}-{nr}, np. KPLT-R1-001. R1 = naruszenia "
              "poziomu A, R2 = naruszenia poziomu AA."),
             ("Status", "Audytor",
-             "Typ problemu: KRYTYCZNE / NOWE / WSPOLNE / OK. Pozwala szybko "
-             "filtrowac priorytety."),
+             "Typ problemu: KRYTYCZNE / NOWE / WSPÓLNE / OK. Pozwala szybko "
+             "filtrować priorytety."),
             ("Obszar", "Audytor / PM",
-             "Jedna z 4 zasad WCAG: Postrzegalnosc / Funkcjonalnosc / "
-             "Zrozumialosc / Solidnosc."),
+             "Jedna z 4 zasad WCAG: Postrzegalność / Funkcjonalność / "
+             "Zrozumiałość / Solidność."),
             ("Element", "Analityk / Tester",
-             "Konkretny element interfejsu, ktorego dotyczy problem — z "
+             "Konkretny element interfejsu, którego dotyczy problem — z "
              "informacja o podstronie."),
             ("Kryterium", "Audytor / Ekspert WCAG",
-             "Numer i nazwa kryterium sukcesu wg WCAG 2.1. Uzywane do mapowania "
+             "Numer i nazwa kryterium sukcesu wg WCAG 2.1. Używane do mapowania "
              "na wymagania prawne."),
             ("Poziom", "Audytor / PM",
-             "A / AA / AAA. Poziom zgodnosci wedlug WCAG 2.1."),
+             "A / AA / AAA. Poziom zgodności według WCAG 2.1."),
             ("Opis ze standardu", "Analityk / PM",
-             "Oficjalne brzmienie kryterium sukcesu (tlumaczenie robocze). "
-             "Pozwala zrozumiec intencje standardu."),
+             "Oficjalne brzmienie kryterium sukcesu (tłumaczenie robocze). "
+             "Pozwala zrozumieć intencje standardu."),
             ("Problem", "Analityk / Tester",
-             "Wyjasnienie problemu: co sie dzieje, dlaczego to blad, kogo "
-             "dotyczy, jakie sa skutki."),
+             "Wyjaśnienie problemu: co się dzieje, dlaczego to błąd, kogo "
+             "dotyczy, jakie są skutki."),
             ("Naprawa", "Programista",
              "Konkretne instrukcje naprawy — krok po kroku, z odniesieniem do "
-             "atrybutow HTML/ARIA, klas CSS lub wzorcow WAI-ARIA."),
+             "atrybutów HTML/ARIA, klas CSS lub wzorców WAI-ARIA."),
             ("Fragment kodu", "Programista",
              "Aktualna, problematyczna implementacja (czcionka Consolas)."),
             ("Fragment kodu do zmiany", "Programista",
@@ -176,13 +177,13 @@ LEGEND_BLOCKS = [
     },
     {
         "kind": "plain",
-        "header": ("Inne skroty", "Dla kogo", "Zawartosc"),
+        "header": ("Inne skróty", "Dla kogo", "Zawartość"),
         "rows": [
-            ("Uzytkownik AT", "Wszyscy",
-             "AT = Assistive Technology (technologia wspomagajaca). Uzytkownik AT "
-             "to osoba korzystajaca z narzedzi dostepnosci: czytnik ekranu "
-             "(NVDA, JAWS, VoiceOver), klawiatura jako jedyne urzadzenie wejscia, "
-             "wyswietlacz brajlowski, powiekszanie ekranu, sterowanie glosem."),
+            ("Użytkownik AT", "Wszyscy",
+             "AT = Assistive Technology (technologia wspomagająca). Użytkownik AT "
+             "to osoba korzystająca z narzędzi dostępności: czytnik ekranu "
+             "(NVDA, JAWS, VoiceOver), klawiatura jako jedyne urządzenie wejścia, "
+             "wyświetlacz brajlowski, powiększanie ekranu, sterowanie głosem."),
         ],
     },
 ]
@@ -233,8 +234,12 @@ class XLSXReportGenerator:
         self,
         pages: list[PageResult],
         focus_steps: list[FocusStep] | None = None,
+        coverage: list[dict] | None = None,
+        client: dict | None = None,
+        all_issues: list[tuple] | None = None,
+        skipped: list[tuple] | None = None,
     ) -> bytes:
-        self._build(pages, focus_steps)
+        self._build(pages, focus_steps, coverage, client, all_issues, skipped)
         buf = io.BytesIO()
         self.wb.save(buf)
         buf.seek(0)
@@ -245,8 +250,12 @@ class XLSXReportGenerator:
         pages: list[PageResult],
         path: str,
         focus_steps: list[FocusStep] | None = None,
+        coverage: list[dict] | None = None,
+        client: dict | None = None,
+        all_issues: list[tuple] | None = None,
+        skipped: list[tuple] | None = None,
     ) -> str:
-        self._build(pages, focus_steps)
+        self._build(pages, focus_steps, coverage, client, all_issues, skipped)
         self.wb.save(path)
         return path
 
@@ -256,12 +265,58 @@ class XLSXReportGenerator:
         self,
         pages: list[PageResult],
         focus_steps: list[FocusStep] | None,
+        coverage: list[dict] | None = None,
+        client: dict | None = None,
+        all_issues: list[tuple] | None = None,
+        skipped: list[tuple] | None = None,
     ) -> None:
+        if client is not None:  # client_summary() z issue_mapper — pierwszy arkusz
+            rows = [("Serwis", client["site"]), ("Data analizy", client["date"]),
+                    ("Liczba zbadanych stron", client["pages"]),
+                    ("Rodzaj podmiotu", client["entity"]["label"]), ("Podstawa prawna", client["entity"]["act"]),
+                    ("Silnik analizy", client["engine"])] + client["scope"]
+            rows += [(f"Nie zbadano {n}", f"{x['name']} — {x['reason']}")
+                     for n, x in enumerate(client["not_scanned"], start=1)]
+            rows += [("Wynik", client["verdict"]),
+                    ("Status deklaracji", client["status"]), ("Pokrycie", client["coverage_text"])]
+            rows += [(f"Najważniejszy problem {n}", f"{t['criterion']} — {t['description']} (stron: {t['pages']})")
+                     for n, t in enumerate(client["top"], start=1)]
+            rows += [(f"Kolejność napraw {n}", item) for n, item in enumerate(client["fix_order"], start=1)]
+            if client["entity"]["notice"]:
+                rows.append(("Uwaga (EAA)", client["entity"]["notice"]))
+            rows.append(("Zastrzeżenie", DISCLAIMER))
+            self._create_table_sheet("Podsumowanie", "Podsumowanie audytu dostępności WCAG 2.1 AA",
+                                     ("Pozycja", "Wartość"), rows, (28, 100))
         for page in pages:
             self._create_analysis_sheet(page)
+        if all_issues is not None:  # all_issue_rows() z issue_mapper
+            self._create_table_sheet(
+                "Wszystkie problemy", "Wszystkie problemy ze wszystkich stron — wiersz na element",
+                ("Strona", "Źródło", "Kryterium", "Ważność", "Opis", "Selektor", "Kod elementu"),
+                all_issues, (40, 14, 30, 14, 60, 35, 60),
+            )
         if focus_steps is not None:
             self._create_focus_order_sheet(focus_steps)
+        if skipped:
+            self._create_table_sheet("Pominięte adresy", "Adresy serwisu znalezione, ale niezbadane",
+                                     ("Adres", "Powód"), skipped, (80, 40))
+        if coverage is not None:
+            self._create_table_sheet(
+                "Pokrycie",
+                "Pokrycie 50 kryteriów WCAG 2.1 A/AA. Kolumnę „Ocena audytora” uzupełnia człowiek "
+                "po weryfikacji ręcznej.",
+                ("Kryterium", "Nazwa", "Poziom", "Wynik testów automatycznych", "Ocena audytora"),
+                [(c["id"], c["name"], c["level"], coverage_text(c), "") for c in coverage],
+                (12, 45, 9, 42, 30),
+            )
         self._create_legend_sheet()
+        # Treść audytowanej strony nie może stać się formułą: openpyxl robi formułę z "=...",
+        # a "+", "-", "@", tab, CR i tak zapisuje jako tekst. Generator sam formuł nie używa.
+        for ws in self.wb.worksheets:
+            for row in ws.iter_rows():
+                for c in row:
+                    if c.data_type == "f":
+                        c.data_type = "s"
 
     # ------------------------------------------------------------------
     # Arkusz "tabela naruszen"
@@ -282,11 +337,11 @@ class XLSXReportGenerator:
         # Wiersz 2 — opis (scalony A2:K2)
         ws.merge_cells("A2:K2")
         c = ws["A2"]
-        c.value = page.description
+        c.value = f"{page.description}\nZastrzeżenie: {DISCLAIMER}".lstrip()
         c.font  = _font(bold=True)
         c.fill  = _fill(C_DESC_BG)
         c.alignment = _align(wrap=True, horizontal="left", vertical="center")
-        ws.row_dimensions[2].height = H_DESC
+        ws.row_dimensions[2].height = H_DESC * 2
 
         # Wiersz 3 — naglowki kolumn
         for col_idx, header in enumerate(COLUMN_HEADERS, 1):
@@ -356,11 +411,11 @@ class XLSXReportGenerator:
     # ------------------------------------------------------------------
 
     def _create_focus_order_sheet(self, steps: list[FocusStep]) -> None:
-        ws = self.wb.create_sheet(title="Kolejnosc fokusa")
+        ws = self.wb.create_sheet(title="Kolejność fokusa")
 
         ws.merge_cells("A1:D1")
         c = ws["A1"]
-        c.value = "Rekomendowana kolejnosc przelaczania fokusa (klawisz Tab)"
+        c.value = "Rekomendowana kolejność przełączania fokusa (klawisz Tab)"
         c.font      = _font(bold=True, color=C_HEADER_FG, size=12)
         c.fill      = _fill(C_HEADER_BG)
         c.alignment = _align(wrap=True, horizontal="left", vertical="center")
@@ -369,9 +424,9 @@ class XLSXReportGenerator:
         ws.merge_cells("A2:D2")
         c = ws["A2"]
         c.value = (
-            "Rekomendacja oparta na strukturze DOM i semantyce HTML. Kolejnosc "
-            "powinna byc logiczna i zgodna z ukladem wizualnym — WCAG 2.4.3 (A) "
-            "oraz 2.4.1 (Mozliwosc pominiecia blokow)."
+            "Rekomendacja oparta na strukturze DOM i semantyce HTML. Kolejność "
+            "powinna być logiczna i zgodna z układem wizualnym — WCAG 2.4.3 (A) "
+            "oraz 2.4.1 (Możliwość pominięcia bloków)."
         )
         c.font      = _font(bold=True)
         c.fill      = _fill(C_DESC_BG)
@@ -393,7 +448,7 @@ class XLSXReportGenerator:
         if steps:
             # Separator sekcji
             ws.merge_cells(f"A{row_num}:D{row_num}")
-            c = ws.cell(row=row_num, column=1, value="── KOLEJNOSC FOKUSA ──")
+            c = ws.cell(row=row_num, column=1, value="── KOLEJNOŚĆ FOKUSA ──")
             c.font      = _font(bold=True, italic=True, color=C_SEPARATOR_FG)
             c.fill      = _fill(C_SEPARATOR_BG)
             c.alignment = _align(wrap=False, horizontal="left", vertical="center")
@@ -427,6 +482,36 @@ class XLSXReportGenerator:
     # ------------------------------------------------------------------
     # Arkusz "Legenda" (statyczny boilerplate)
     # ------------------------------------------------------------------
+
+    def _create_table_sheet(self, title: str, heading: str, headers: tuple,
+                            rows: list[tuple], widths: tuple, index: int | None = None) -> None:
+        """Prosty arkusz: tytuł (A1), nagłówki (wiersz 2, zamrożone, z filtrem), dane od wiersza 3."""
+        ws = self.wb.create_sheet(title=title, index=index)
+        last = get_column_letter(len(headers))
+        ws.merge_cells(f"A1:{last}1")
+        c = ws["A1"]
+        c.value = heading
+        c.font = _font(bold=True, color=C_HEADER_FG, size=11)
+        c.fill = _fill(C_HEADER_BG)
+        c.alignment = _align(wrap=True, horizontal="left", vertical="center")
+        ws.row_dimensions[1].height = 36
+        for col_idx, header in enumerate(headers, 1):
+            c = ws.cell(row=2, column=col_idx, value=header)
+            c.font = _font(bold=True, color=C_HEADER_FG)
+            c.fill = _fill(C_HEADER_BG)
+            c.alignment = _align(wrap=True, horizontal="center", vertical="center")
+            c.border = _border()
+        ws.freeze_panes = "A3"
+        ws.auto_filter.ref = f"A2:{last}2"
+        for r_idx, row in enumerate(rows, 3):
+            for col_idx, value in enumerate(row, 1):
+                c = ws.cell(row=r_idx, column=col_idx, value=value)
+                c.font = _font()
+                c.alignment = _align(wrap=True)
+                c.border = _border()
+                if r_idx % 2:
+                    c.fill = _fill(C_ZEBRA)
+        self._set_column_widths(ws, dict(enumerate(widths, 1)))
 
     def _create_legend_sheet(self) -> None:
         ws = self.wb.create_sheet(title="Legenda")

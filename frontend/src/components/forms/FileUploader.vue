@@ -104,7 +104,7 @@
               <path d="M10 14h16M10 19h12M10 24h16M10 29h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
               <!-- Liczba plików -->
               <circle cx="38" cy="36" r="9" fill="var(--color-primary)"/>
-              <text x="38" y="40" text-anchor="middle" fill="white" font-size="10" font-weight="bold" font-family="sans-serif">{{ selectedFiles.length }}</text>
+              <text x="38" y="40" text-anchor="middle" fill="var(--color-text-inverse)" font-size="10" font-weight="bold" font-family="sans-serif">{{ selectedFiles.length }}</text>
             </svg>
           </div>
 
@@ -148,15 +148,8 @@
         </label>
       </div>
 
-      <!-- Opis ograniczeń (widoczny pod strefą) -->
       <p class="upload-constraints" id="upload-constraints">
-        Akceptowane formaty: <strong>.mhtml</strong>, <strong>.mht</strong>
-        &nbsp;&bull;&nbsp;
-        Maks. rozmiar pliku: <strong>50 MB</strong>
-        <template v-if="multiple">
-          &nbsp;&bull;&nbsp;
-          Maks. liczba plików: <strong>{{ maxFiles }}</strong>
-        </template>
+        .mhtml, .mht · do 50 MB<template v-if="multiple"> · maks. {{ maxFiles }} plików</template>
       </p>
 
       <!-- ====================================================
@@ -287,7 +280,7 @@
       </div>
 
       <!-- Przyciski akcji -->
-      <div class="upload-actions">
+      <div v-if="hasFiles" class="upload-actions">
         <!-- Wyczyść wszystkie pliki -->
         <button
           v-if="hasFiles && !isUploading"
@@ -1189,7 +1182,7 @@ defineExpose({
   width: 14px;
   height: 14px;
   border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: white;
+  border-top-color: var(--color-text-inverse);
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
 }

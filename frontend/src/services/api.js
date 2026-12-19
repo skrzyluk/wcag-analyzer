@@ -107,6 +107,25 @@ const fetchWithTimeout = (url, options, timeoutMs) => {
     .finally(() => clearTimeout(timer))
 }
 
+// ── Token API ──────────────────────────────────────────────────────────────
+
+/**
+ * Backend przyjmuje /api/* tylko z nagłówkiem X-App-Token. W oknie desktopowym token
+ * daje pywebview (API wstrzykiwane asynchronicznie), w dev — VITE_API_TOKEN z start.ps1.
+ * Poza oknem i bez zmiennej po 3 s zwracamy '' — serwer odpowie 401 zamiast wiecznego czekania.
+ */
+let tokenPromise = null
+export const getApiToken = () => (tokenPromise ??= (async () => {
+  if (import.meta.env.VITE_API_TOKEN) return import.meta.env.VITE_API_TOKEN
+  if (!window.pywebview?.api) {
+    await new Promise(resolve => {
+      window.addEventListener('pywebviewready', resolve, { once: true })
+      setTimeout(resolve, 3000)
+    })
+  }
+  return (await window.pywebview?.api?.get_token?.()) || ''
+})())
+
 // ── Pomocnicze — sleep dla retry ───────────────────────────────────────────
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
@@ -130,11 +149,12 @@ const getFilenameFromDisposition = (disposition) => {
 // ── apiClient ─────────────────────────────────────────────────────────────
 
 export const apiClient = {
-  /** Bazowy URL z .env; fallback na localhost */
-  get baseURL() {
-    return (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL)
-      || 'http://localhost:8000'
-  },
+  /**
+   * Zawsze to samo źródło co strona: okno desktopowe serwuje UI i API z jednego
+   * (losowego) portu, a w dev `/api` przekierowuje proxy Vite. Celowo ignorujemy
+   * VITE_API_URL — stary `.env` z localhost:8000 psuł połączenie w aplikacji desktopowej.
+   */
+  baseURL: '',
 
   /**
    * Główna metoda request — obsługuje retry, timeout, parsowanie błędów.
@@ -158,7 +178,7 @@ export const apiClient = {
 
     const fetchOptions = {
       ...options,
-      headers: { ...defaultHeaders, ...options.headers }
+      headers: { ...defaultHeaders, 'X-App-Token': await getApiToken(), ...options.headers }
     }
 
     let response
@@ -248,7 +268,10 @@ export const apiClient = {
     const url = `${this.baseURL}${endpoint}`
     let response
     try {
-      response = await fetchWithTimeout(url, { method: 'GET', ...options }, DEFAULT_TIMEOUT_MS)
+      response = await fetchWithTimeout(url, {
+        method: 'GET', ...options,
+        headers: { 'X-App-Token': await getApiToken(), ...options.headers }
+      }, DEFAULT_TIMEOUT_MS)
     } catch (err) {
       const isTimeout = err.name === 'AbortError'
       throw new ApiError(
@@ -382,6 +405,20 @@ export const analysisService = {
   },
 
   /**
+   * Status deklaracji wybrany przez audytora (null = do uzupełnienia).
+   * Serwer odrzuca „zgodna” przy naruszeniach i bez potwierdzenia weryfikacji ręcznej.
+   */
+  setDeclarationStatus(analysisId, status, manualVerified) {
+    return apiClient.post(`/api/report/${analysisId}/declaration-status`,
+      { status, manual_verified: manualVerified })
+  },
+
+  /** Rodzaj podmiotu: 'publiczny' (ustawa 2019) albo 'prywatny' (EAA). */
+  setEntityType(analysisId, entityType) {
+    return apiClient.post(`/api/report/${analysisId}/entity-type`, { entity_type: entityType })
+  },
+
+  /**
    * Usuń raport i powiązane dane.
    * @param   {string}  analysisId
    * @returns {Promise<{ deleted: boolean }>}
@@ -409,8 +446,42 @@ export const analysisService = {
   },
 
   /**
-   * Pobierz listę analiz wczytanych automatycznie przy starcie ze wskazanego katalogu.
-   * @returns {Promise<{ preloaded: object[], total: number }>}
+   * Uruchom audyt wszystkich plików MHTML ze wskazanego folderu (w tle).
+   * Wynik: folder "Wynik audytu <data>" na Pulpicie (zbiorczy XLSX + DOCX).
+   * @param   {string} path - ścieżka folderu
+   * @returns {Promise<{ files: number }>}
+   */
+  auditFolder(path) {
+    return apiClient.post('/api/audit-folder', { path })
+  },
+
+  /**
+   * Audyt adresów URL (Edge + axe-core) w tle; postęp przez getPreloaded().
+   * @param {string[]} urls
+   * @returns {Promise<{ urls: number }>}
+   */
+  auditUrls(urls) {
+    return apiClient.post('/api/audit-url', { urls })
+  },
+
+  /**
+   * Audyt całego serwisu (sitemap.xml, potem linki na tym samym hoście).
+   * @param {string} url - adres startowy
+   * @param {boolean} ownerConsent - „Mam zgodę właściciela”: pomija robots.txt (odnotowane w raporcie)
+   * @returns {Promise<{ start: string }>}
+   */
+  auditSite(url, ownerConsent) {
+    return apiClient.post('/api/audit-site', { url, owner_consent: ownerConsent })
+  },
+
+  /** „Przerwij i zapisz” bieżący audyt. */
+  cancelAudit() {
+    return apiClient.post('/api/audit-cancel', {})
+  },
+
+  /**
+   * Postęp audytu folderu: lista analiz + stan audytu.
+   * @returns {Promise<{ preloaded: object[], total: number, running: boolean, output_dir: string|null, error: string|null }>}
    */
   getPreloaded() {
     return apiClient.get('/api/preloaded')
@@ -431,9 +502,8 @@ export const analysisService = {
 
 /**
  * @typedef {object} Summary
- * @property {number} compliance_percentage
- * @property {number} total_checks
- * @property {number} passed_checks
+ * @property {number} failed_criteria   - liczba kryteriów z naruszeniami
+ * @property {number} total_criteria    - zawsze 50 (WCAG 2.1 A + AA)
  * @property {number} critical_errors
  * @property {number} major_errors
  * @property {number} minor_errors

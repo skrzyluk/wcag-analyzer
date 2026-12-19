@@ -34,3 +34,18 @@ _docs/
 # Backend cache & venv
 backend/.pytest_cache/
 backend/venv/
+
+# PyInstaller
+backend/build/
+*.spec
+
+# Claude Code (lokalne ustawienia)
+.claude/settings.local.json
+
+# Notatki sesji Rady (agentic-council) - lokalne, nie do publicznego repo
+.claude/council/
+.claude/prd/
+
+# Artefakty wydan
+backend/dist/
+installer/Output/

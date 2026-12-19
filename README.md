@@ -1,435 +1,144 @@
 # WCAG 2.1 AA Analyzer
 
-**Aplikacja lokalna do analizy plików MHTML pod względem zgodności z normą dostępności WCAG 2.1 na poziomie AA** 🎯
+Aplikacja desktopowa dla Windows, która wykonuje **automatyczne testy dostępności** stron internetowych według WCAG 2.1 na poziomie AA: zapisanych stron (pliki `.mhtml` / `.mht`, bez internetu) albo stron pod podanymi adresami URL.
+
+> **To nie jest audyt zgodności.** Testy automatyczne wykrywają tylko część problemów. Raport nie może być jedyną podstawą deklaracji dostępności (ustawa z 4 kwietnia 2019 r.); status deklaracji ustala audytor po weryfikacji ręcznej.
 
 ---
 
-## 📋 Spis Treści
+## Spis treści
 
-1. [Przegląd](#przegląd)
-2. [Wymagania](#wymagania)
-3. [Instalacja](#instalacja)
-4. [Uruchomienie](#uruchomienie)
+1. [Co sprawdza](#co-sprawdza)
+2. [Ograniczenia](#ograniczenia)
+3. [Prywatność](#prywatność)
+4. [Pobranie i weryfikacja pliku](#pobranie-i-weryfikacja-pliku)
 5. [Użytkowanie](#użytkowanie)
-6. [Architektura](#architektura)
-7. [Zasoby](#zasoby)
+6. [Uruchomienie ze źródeł](#uruchomienie-ze-źródeł)
+7. [Licencja](#licencja)
 
 ---
 
-## 🎯 Przegląd
+## Co sprawdza
 
-### Czym jest ta aplikacja?
+Aplikacja ma **20 reguł automatycznych**, po jednej na kryterium sukcesu (z 50 kryteriów WCAG 2.1 na poziomach A i AA):
 
-WCAG 2.1 AA Analyzer to narzędzie do automatycznej analizy dostępności cyfrowej stron internetowych (MHTML). Pozwala szybko zidentyfikować problemy dostępu i otrzymać konkretne rekomendacje napraw.
+| Zasada | Kryteria sprawdzane automatycznie |
+| --- | --- |
+| Postrzegalność | 1.1.1 Treść nietekstowa · 1.3.1 Informacje i relacje · 1.3.2 Zrozumiała kolejność · 1.3.4 Orientacja · 1.3.5 Określenie pożądanej wartości · 1.4.1 Użycie koloru · 1.4.3 Kontrast (minimalny) |
+| Funkcjonalność | 2.1.1 Klawiatura · 2.4.1 Możliwość pominięcia bloków · 2.4.2 Tytuł strony · 2.4.3 Kolejność fokusu · 2.4.4 Cel łącza (w kontekście) · 2.4.6 Nagłówki i etykiety |
+| Zrozumiałość | 3.1.1 Język strony · 3.1.2 Język części · 3.2.1 Po otrzymaniu fokusu · 3.3.1 Identyfikacja błędu · 3.3.2 Etykiety lub instrukcje |
+| Solidność | 4.1.1 Poprawność kodu · 4.1.2 Nazwa, rola, wartość |
 
-### Główne cechy
+Strony są otwierane w przeglądarce **Microsoft Edge** (bez okna) i dodatkowo badane biblioteką **[axe-core](https://github.com/dequelabs/axe-core) 4.14.1** — to ona sprawdza kontrast i reguły ARIA na wyrenderowanej stronie. Ten sam element zgłoszony przez obie reguły pojawia się w raporcie raz. Gdy Edge nie uruchomi się, pliki MHTML są badane samymi regułami własnymi, a raport mówi to wprost (wiersz „Silnik analizy”). Wyniki axe „incomplete” trafiają do raportu jako „Do ręcznej weryfikacji”.
 
-✅ **Upload plików MHTML** — Przesyłanie stron do analizy  
-✅ **Automatyczna analiza** — Sprawdzenie ~50 kryteriów WCAG 2.1 AA  
-✅ **Szczegółowe raporty** — Informacje o każdym znalezionym błędzie  
-✅ **Export** — HTML, PDF, JSON  
-✅ **Historia analiz** — Przeglądanie poprzednich wyników  
-✅ **Porównanie** — Analiza postępu między wersjami  
-✅ **Interfejs webowy** — Dostęp przez przeglądarkę (localhost)  
-✅ **Offline** — Działa bez internetu
+Wynik:
 
-### Kto to potrzebuje?
+- **Raport zbiorczy** z audytu folderu lub listy adresów: `Audyt_WCAG_zbiorczy.xlsx` (Podsumowanie, arkusz na każdą stronę, „Wszystkie problemy” z selektorem elementu, „Pokrycie” 50 kryteriów z podpowiedzią „Nie dotyczy?”, Legenda) i `Audyt_WCAG_zbiorczy.docx`. Strona, której nie udało się zbadać, jest wymieniona jako „Nie zbadano”.
+- **Raport pojedynczego pliku** z eksportem do HTML, PDF, JSON, XLSX, DOCX i Markdown.
+- **Projekt deklaracji dostępności** z polem statusu do uzupełnienia przez audytora.
 
-- 👨‍💻 **Webdeveloperowie** — Automatyczne sprawdzanie dostępności
-- 🎨 **UX/UI Designerzy** — Weryfikacja dostępności designu
-- 📊 **QA Engineers** — Testing dostępności
-- 👤 **Właściciele produktów** — Compliance z WCAG
-- 🏢 **Zespoły prawne** — Dokumentacja dostępności
+## Ograniczenia
 
----
+- **30 z 50 kryteriów nie jest sprawdzanych automatycznie** — m.in. napisy i audiodeskrypcja (1.2.x), zmiana rozmiaru tekstu i dopasowanie do ekranu (1.4.4, 1.4.10), kontrast elementów nietekstowych (1.4.11), pułapka klawiaturowa (2.1.2), widoczny fokus (2.4.7), spójna nawigacja (3.2.3, 3.2.4). Wymagają testu ręcznego.
+- Nawet sprawdzane kryteria są testowane tylko częściowo. Możliwe są wyniki fałszywie pozytywne i przeoczenia (np. kontrast tekstu na obrazku czy gradiencie — axe zgłasza je do ręcznej weryfikacji).
+- Plik MHTML jest otwierany bez internetu: zasoby, których nie ma w archiwum, nie są pobierane (ich liczba jest w opisie arkusza strony). Treść ładowana skryptami po zapisaniu strony nie jest widoczna.
+- Brak naruszeń w raporcie **nie oznacza zgodności** z WCAG 2.1 AA.
+- Aplikacja działa tylko w języku polskim i tylko w systemie Windows 10/11 (z WebView2 i Microsoft Edge, wbudowanymi w Windows 11).
 
-## 📦 Wymagania
+## Prywatność
 
-### Systemowe
+- Wszystko dzieje się **lokalnie** na Twoim komputerze. Pliki MHTML i raporty nie są nigdzie wysyłane; plik MHTML jest otwierany w przeglądarce bez dostępu do sieci.
+- Aplikacja **nie wysyła telemetrii**, statystyk użycia ani raportów błędów. Test `backend/tests/test_distribution.py` pilnuje, żeby w kodzie nie pojawił się klient HTTP ani eksporter telemetrii.
+- Połączenia z internetem są tylko dwa i oba uruchamiasz sam:
+  - **audyt adresów URL** — Edge otwiera podane strony tak jak zwykła przeglądarka (serwery tych stron widzą Twój adres IP). Adresy lokalne i z sieci prywatnej (`127.0.0.1`, `192.168.x.x` itd.) są blokowane, pobieranie plików, service workery i WebSockety są wyłączone, a każda strona otwiera się w czystym profilu bez ciasteczek;
+  - przycisk **„Sprawdź aktualizacje”** na dole okna — pyta `api.github.com` o najnowsze wydanie. GitHub widzi wtedy Twój adres IP; dane o audytach i plikach nie są wysyłane.
+- Serwer analizy nasłuchuje tylko na `127.0.0.1` (losowy port) i przyjmuje żądania wyłącznie z okna aplikacji (token generowany przy każdym starcie).
+- Na dysku zostają tylko: wyniki audytu na Pulpicie (`Wynik audytu RRRR-MM-DD`) i wybrany motyw (`%APPDATA%\WCAG-Analyzer\theme.txt`).
 
-- **Windows 10+** (Cross-platform compatible: macOS, Linux)
-- **Python 3.10+** — Backend
-- **Node.js 18+** — Frontend
-- **8 GB RAM** (minimum), **16 GB** (zalecane)
-- **1 GB wolnego miejsca** (na pliki i raporty)
+## Pobranie i weryfikacja pliku
 
-### Sieciowe
+Aplikację pobierasz ze strony [Releases](https://github.com/skrzyluk/wcag-analyzer/releases), w jednej z dwóch postaci:
 
-- **Port 8000** — Backend API (FastAPI)
-- **Port 5173** — Frontend (Vite development server)
-- Brak wymogów dostępu do internetu
+- **`WCAG-Analyzer-Setup-vX.Y.Z.exe`** (zalecane) — instalator bez uprawnień administratora: instaluje do `%LOCALAPPDATA%\Programs\WCAG-Analyzer`, dodaje skrót w Menu Start i deinstalator (Ustawienia → Aplikacje).
+- **`WCAG-Analyzer-vX.Y.Z.zip`** — wersja przenośna, bez instalacji.
 
-### Przeglądarki
+Przy każdym wydaniu jest plik `SHA256SUMS.txt` z sumami kontrolnymi obu plików.
 
-✅ Chrome 90+  
-✅ Firefox 88+  
-✅ Safari 14+  
-✅ Edge 90+
-
----
-
-## 🛠️ Instalacja
-
-### 1. Klonowanie Repozytorium
-
-```bash
-git clone https://github.com/skrzyluk/wcag-analyzer.git
-cd wcag-analyzer
-```
-
-### 2. Backend Setup (Python)
-
-```bash
-# Przejdź do folderu backend
-cd backend
-
-# Utwórz virtual environment
-python -m venv venv
-
-# Aktywuj venv
-# Windows:
-venv\Scripts\activate
-# macOS/Linux:
-source venv/bin/activate
-
-# Zainstaluj zależności
-pip install -r requirements.txt
-
-# Sprawdź instalację
-python -m pytest
-```
-
-### 3. Frontend Setup (Node.js)
-
-```bash
-# Przejdź do folderu frontend
-cd frontend
-
-# Zainstaluj dependencies
-npm install
-
-# Sprawdź Build
-npm run build
-```
-
-### 4. Konfiguracja Zmiennych Środowiska
-
-**Backend (.env)**
-
-```env
-# backend/.env
-FASTAPI_HOST=127.0.0.1
-FASTAPI_PORT=8000
-DEBUG=true
-UPLOAD_DIR=./uploads
-REPORTS_DIR=./reports
-MAX_FILE_SIZE=50MB
-LOG_LEVEL=INFO
-CORS_ORIGINS=http://localhost:5173
-```
-
-**Frontend (.env)**
-
-```env
-# frontend/.env
-VITE_API_URL=http://localhost:8000
-VITE_APP_NAME=WCAG Analyzer
-```
-
----
-
-## 🚀 Uruchomienie
-
-### 📁 Katalog z plikami MHTML — `C:\wcag`
-
-Przed uruchomieniem aplikacji utwórz katalog **`C:\wcag`** i wgraj do niego pliki `.mhtml` / `.mht`, które chcesz przeanalizować.
-
-```
-C:\wcag\
-├── strona-glowna.mhtml
-├── kontakt.mhtml
-├── formularz.mht
-└── raporty\              # (tworzone automatycznie) wygenerowane raporty XLSX/DOCX/MD
-```
-
-- Po starcie backend **automatycznie skanuje `C:\wcag`** i analizuje wszystkie znalezione pliki MHTML (autoload).
-- Gotowe raporty (XLSX, DOCX oraz zbiorczy MD) zapisywane są w podkatalogu **`C:\wcag\raporty`**.
-- Pliki możesz też wgrać ręcznie przez interfejs webowy (Upload) — katalog `C:\wcag` nie jest wtedy wymagany.
-
-**Zmiana katalogu (opcjonalnie):** domyślne ścieżki można nadpisać zmiennymi środowiskowymi przed uruchomieniem:
+**1. Sprawdź sumę SHA256** (PowerShell, w folderze z pobranym plikiem):
 
 ```powershell
-$env:WCAG_FILES_DIR  = "C:\wcag"            # katalog źródłowy z plikami MHTML
-$env:WCAG_OUTPUT_DIR = "C:\wcag\raporty"    # katalog na wygenerowane raporty
+Get-FileHash .\WCAG-Analyzer-* -Algorithm SHA256
 ```
 
-> Skrypty `start.ps1` / `start.bat` ustawiają domyślnie `WCAG_FILES_DIR=C:\wcag`.
+Wynik (`Hash`) musi być identyczny z sumą w pliku `SHA256SUMS.txt` z wydania. Jeśli się różni — nie uruchamiaj pliku i pobierz go ponownie.
+Paczkę zbudowało GitHub Actions; pochodzenie potwierdza też `gh attestation verify <plik> --repo skrzyluk/wcag-analyzer`.
 
-### Development Mode
+Wersję ZIP rozpakuj do dowolnego folderu i uruchom `WCAG-Analyzer.exe` z folderu `WCAG-Analyzer`.
 
-**Terminal 1 — Backend**
+**2. Ostrzeżenie SmartScreen.** Plik nie ma płatnego podpisu cyfrowego, więc przy pierwszym uruchomieniu Windows może pokazać okno „System Windows ochronił ten komputer”. Po sprawdzeniu sumy SHA256 kliknij **Więcej informacji → Uruchom mimo to**.
 
-```bash
+## Użytkowanie
+
+### Audyt folderu
+
+1. Kliknij **„Wybierz folder…”** i wskaż folder — analizowane są wszystkie `.mhtml` / `.mht` z folderu i podfolderów.
+2. Postęp widać w tabeli pod przyciskiem.
+3. Wynik trafia na **Pulpit** do folderu **`Wynik audytu RRRR-MM-DD`** (kolejny audyt tego samego dnia: `… (2)`):
+
+```
+Pulpit\Wynik audytu 2026-12-18\
+├── Audyt_WCAG_zbiorczy.xlsx   # arkusz na każdy plik + Legenda
+└── Audyt_WCAG_zbiorczy.docx   # wszystkie błędy, przy każdym nazwa pliku źródłowego
+```
+
+### Audyt adresów URL
+
+Wpisz adresy stron (jeden w wierszu, najwyżej 100) i kliknij **„Zbadaj adresy”**. Wynik trafia na Pulpit tak samo jak przy audycie folderu.
+
+### Audyt całego serwisu
+
+Zaznacz **„Cały serwis od tego adresu”**, wpisz adres startowy i kliknij **„Zbadaj serwis”**. Aplikacja czyta najpierw `sitemap.xml`, potem przechodzi po linkach na tym samym hoście (tylko zwykłe otwarcie strony, formularze nie są wysyłane). Żeby nie obciążać cudzego serwera, ma stałe limity: **100 stron, głębokość 3, jedna strona na sekundę** (lub wolniej, jeśli tak każe `Crawl-delay`). Przedstawia się jako `WCAG-Analyzer/<wersja> (+https://github.com/skrzyluk/wcag-analyzer)`.
+
+- `robots.txt` jest respektowany. Pole **„Mam zgodę właściciela serwisu”** pozwala go pominąć — raport zawsze to odnotowuje.
+- **„Przerwij i zapisz”** kończy audyt w dowolnej chwili i zapisuje raport z dotychczas zbadanych stron.
+- Raport ma sekcję zakresu („Zbadano N z M adresów”) i arkusz **„Pominięte adresy”** z powodem pominięcia (plik zamiast strony, robots.txt, głębokość, limit, przerwanie).
+
+### Pojedynczy plik
+
+Przeciągnij plik na pole uploadu. Po analizie raport pokazuje liczbę kryteriów z naruszeniami, listę błędów z opisem, rekomendacją naprawy i fragmentem kodu HTML. Eksport: HTML, PDF, JSON, XLSX, DOCX, Markdown.
+
+## Uruchomienie ze źródeł
+
+Wymagania: Windows 10/11, Python 3.10+, Node.js 18+.
+
+```powershell
+git clone https://github.com/skrzyluk/wcag-analyzer.git
+cd wcag-analyzer
+
 cd backend
-source venv/bin/activate  # lub: venv\Scripts\activate na Windows
-python run_backend.py
-
-# Backend dostępny na: http://localhost:8000
-# API Docs: http://localhost:8000/docs
-```
-
-**Terminal 2 — Frontend**
-
-```bash
-cd frontend
-npm run dev
-
-# Frontend dostępny na: http://localhost:5173
-```
-
-Otwórz w przeglądarce: **http://localhost:5173** 🎉
-
-### Production Build
-
-```bash
-# Frontend build
-cd frontend
+python -m venv venv
+venv\Scripts\pip install -r requirements.txt
+venv\Scripts\python -m pytest
+cd ..\frontend
+npm install
 npm run build
-# Wynik w: frontend/dist/
-
-# Backend run
-cd backend
-python run_backend.py --prod
+cd ..
 ```
 
----
+- **`start.bat`** — otwiera okno aplikacji (frontend budowany automatycznie).
+- **`.\build_exe.ps1`** — buduje folder `backend\dist\WCAG-Analyzer\` (plik `WCAG-Analyzer.exe` + biblioteki) razem z `LICENSE` i `THIRD_PARTY_NOTICES.txt`. Budowanie zatrzymuje się, jeśli któraś zależność ma licencję GPL/AGPL (poza PyInstallerem, który ma wyjątek dla budowanych programów).
+- **`.\start.ps1`** — tryb deweloperski: backend na `http://localhost:8000`, frontend z hot reload na `http://localhost:5173`. API wymaga nagłówka `X-App-Token`: przy ręcznym starcie ustaw w obu terminalach ten sam token — `WCAG_API_TOKEN` dla backendu i `VITE_API_TOKEN` dla frontendu (`start.ps1` robi to sam). Przycisk wyboru folderu działa tylko w oknie desktopowym.
 
-## 📖 Użytkowanie
-
-### Krok 1: Upload Pliku
-
-1. Przejdź na stronę główną
-2. Kliknij na "Upload MHTML File" lub przeciągnij plik
-3. Wybierz plik `.mhtml` lub `.mht`
-4. Kliknij "Upload & Analyze"
-
-### Krok 2: Czekaj na Wyniki
-
-- Aplikacja automatycznie przeanalizuje plik
-- Postęp będzie widoczny na ekranie
-- Analiza zajmuje zwykle 10-30 sekund
-
-### Krok 3: Przeglądaj Raport
-
-**Summary Tab** — Ogólna statystyka
-
-- % Compliance
-- Liczba błędów (krytyczne, ważne, drobne)
-- Status WCAG (A, AA, AAA)
-
-**Details Tab** — Każdy błąd z kontekstem
-
-- WCAG Criterion (np. 1.4.3)
-- Opis problemu
-- Rekomendacja naprawy
-- HTML snippet z błędem
-
-**Statistics Tab** — Analiza głęboká
-
-- Błędy wg kryteriów
-- Błędy wg typów (kontrast, alt text, etc.)
-
-### Krok 4: Export & Udostępnianie
-
-Kliknij "Export" i wybierz format:
-
-- **HTML** — Full report z stylami
-- **PDF** — Drukowane raporty
-- **JSON** — Dane dla integracji
-
----
-
-## 🏗️ Architektura
-
-### Struktura Plików
+Struktura:
 
 ```
-wcag-analyzer/
-├── backend/                    # FastAPI + Python
-│   ├── app/
-│   │   ├── main.py            # Entry point
-│   │   ├── api/               # REST endpoints
-│   │   ├── core/              # WCAG logic
-│   │   └── services/          # Business logic
-│   ├── requirements.txt
-│   └── run_backend.py
-│
-├── frontend/                   # Vue.js 3 + Vite
-│   ├── src/
-│   │   ├── components/        # UI components
-│   │   ├── views/             # Pages
-│   │   ├── services/          # API calls
-│   │   └── stores/            # State (Pinia)
-│   ├── package.json
-│   └── vite.config.js
-│
-├── docs/                       # Dokumentacja
-│   ├── API.md                 # REST API spec
-│   ├── WCAG_RULES.md          # WCAG 2.1 AA details
-│   └── USER_GUIDE.md          # Instrukcja użytkownika
-│
-└── README.md                   # Ten plik
+backend/    FastAPI + Python: parser MHTML, reguły WCAG (app/core), raporty (app/services), okno (desktop.py)
+frontend/   Vue 3 + Vite + Pinia
+scripts/    third_party_notices.py — licencje zależności
 ```
 
-### Flow Danych
+Błędy i pomysły: [GitHub Issues](https://github.com/skrzyluk/wcag-analyzer/issues).
 
-```
-┌─────────────────────────────────────────────────┐
-│       User Interface (Vue.js)                   │
-│  - FileUploader                                 │
-│  - ReportViewer                                 │
-│  - ExportButton                                 │
-└──────────────────┬──────────────────────────────┘
-                   │
-                   │ HTTP/REST
-                   │
-┌──────────────────▼──────────────────────────────┐
-│      Backend API (FastAPI)                      │
-│  - POST /api/upload                             │
-│  - POST /api/analyze/{file_id}                  │
-│  - GET /api/report/{analysis_id}                │
-│  - GET /api/export/{id}/{format}                │
-└──────────────────┬──────────────────────────────┘
-                   │
-                   │ Processing
-                   │
-┌──────────────────▼──────────────────────────────┐
-│   Core Logic (Python)                           │
-│  - MHTMLParser                                  │
-│  - WCAGValidator                                │
-│  - ReportGenerator                              │
-└──────────────────┬──────────────────────────────┘
-                   │
-                   │ File I/O
-                   │
-┌──────────────────▼──────────────────────────────┐
-│       Local Storage                             │
-│  - uploads/                                     │
-│  - reports/                                     │
-│  - temp/                                        │
-└─────────────────────────────────────────────────┘
-```
+## Licencja
 
----
-
-## 📚 Zasoby
-
-### Dokumentacja
-
-📖 [ARCHITEKTURA_WCAG_ANALYZER.md](./ARCHITEKTURA_WCAG_ANALYZER.md) — Pełny technical design  
-🎨 [DESIGN_FRONTEND.md](./DESIGN_FRONTEND.md) — Frontend best practices  
-🔌 [API.md](./docs/API.md) — REST API specification  
-📋 [WCAG_RULES.md](./docs/WCAG_RULES.md) — Szczegółowe kryteria WCAG 2.1 AA  
-👤 [USER_GUIDE.md](./docs/USER_GUIDE.md) — Instrukcja użytkownika
-
-### Externe Zasoby
-
-🌐 [W3C WCAG 2.1 (English)](https://www.w3.org/WAI/WCAG21/quickref/)  
-🌐 [W3C WCAG 2.1 (Polski)](https://www.w3.org/Translations/WCAG21-pl-20210413/)  
-📖 [Vue.js 3 Documentation](https://vuejs.org/)  
-⚡ [FastAPI Documentation](https://fastapi.tiangolo.com/)  
-🎯 [WebAIM Resources](https://webaim.org/)
-
-### Narzędzia
-
-🧪 **Testing Accessibility**
-
-- [WAVE Browser Extension](https://wave.webaim.org/)
-- [Axe DevTools](https://www.deque.com/axe/devtools/)
-- [Lighthouse](https://developers.google.com/web/tools/lighthouse)
-
-🎨 **Color Contrast**
-
-- [WebAIM Contrast Checker](https://webaim.org/resources/contrastchecker/)
-- [Contrast Ratio Tool](https://contrast-ratio.com/)
-
----
-
-## 🤝 Contributing
-
-Znalazłeś bug lub masz pomysł na feature?
-
-1. Utwórz Issue na GitHubie
-2. Forkuj projekt
-3. Utwórz branch (`git checkout -b feature/amazing-feature`)
-4. Commituj zmiany (`git commit -m 'Add amazing feature'`)
-5. Push do branch'a (`git push origin feature/amazing-feature`)
-6. Otwórz Pull Request
-
----
-
-## 📄 Licencja
-
-Projekt licencjonowany na [MIT License](./LICENSE)
-
----
-
-## 📞 Support
-
-Pytania? Problemy?
-
-- 📧 Email: ls_praca@protonmail.com
-- 🐛 Issue Tracker: GitHub Issues
-- 💬 Dokumentacja: [docs/](./docs/)
-
----
-
-## 🎯 Roadmap
-
-### v1.0 (Current)
-
-- ✅ Podstawowa analiza WCAG 2.1 AA
-- ✅ Export do HTML/PDF/JSON
-- ✅ Historia analiz
-- ✅ Interfejs webowy
-
-### v1.1 (Q2 2026)
-
-- 🔲 Porównanie wersji
-- 🔲 Batch analysis
-- 🔲 Integracja z CI/CD
-- 🔲 Dashboard z metrykamietrics
-
-### v2.0 (Q3 2026)
-
-- 🔲 Automatyczne crawling
-- 🔲 Web scraper dla HTML stron
-- 🔲 Team collaboration
-- 🔲 Cloud storage (AWS S3)
-
----
-
-## 📊 Statystyki Projektu
-
-| Metryka               | Wartość |
-| --------------------- | ------- |
-| Kryteria WCAG 2.1 AA  | ~50     |
-| Komponenty Frontend   | 15+     |
-| API Endpoints         | 8+      |
-| Linie kodu (Backend)  | ~3000   |
-| Linie kodu (Frontend) | ~2000   |
-| Test Coverage         | 80%+    |
-
----
-
-## ✨ Credits
-
-Stworzony z ❤️ przez zespół dostępności cyfrowej (skrzyluk).
-
-**Wersja:** 1.0.0  
-**Status:** Stabilna  
-**Ostatnia aktualizacja:** 2026-05-14
-
----
-
-**Gotowy do uruchomienia?** 🚀 [Przejdź do Instalacji](#-instalacja)
+[MIT](./LICENSE). Licencje komponentów zewnętrznych: [THIRD_PARTY_NOTICES.txt](./THIRD_PARTY_NOTICES.txt) (generowany przez `scripts/third_party_notices.py`).
