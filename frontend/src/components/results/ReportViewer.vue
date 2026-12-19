@@ -78,12 +78,11 @@
       <!-- Karty statystyk -->
       <div class="stats-grid" aria-label="Statystyki analizy">
 
-        <!-- Compliance -->
-        <div class="stat-card stat-card--compliance">
-          <div class="stat-card__value" :style="{ color: complianceColor }">
-            {{ report.summary.compliance_percentage }}<span class="stat-card__unit" aria-hidden="true">%</span>
-          </div>
-          <div class="stat-card__label">Zgodność z WCAG AA</div>
+        <!-- Kryteria z naruszeniami — narzędzie nie orzeka zgodności (issue #4) -->
+        <div class="stat-card">
+          <div class="stat-card__value">{{ violatedCriteria }}</div>
+          <div class="stat-card__label">Kryteria z naruszeniami</div>
+          <div class="stat-card__sub">z 50 kryteriów WCAG 2.1 AA</div>
         </div>
 
         <!-- Bledow krytycznych -->
@@ -109,15 +108,6 @@
           </div>
           <div class="stat-card__label">Ostrzeżenia</div>
         </div>
-
-        <!-- Checks zaliczonych -->
-        <div class="stat-card stat-card--passed">
-          <div class="stat-card__value stat-card__value--passed">
-            {{ report.summary.passed_checks ?? passedChecks }}
-          </div>
-          <div class="stat-card__label">Kryteria spełnione</div>
-          <div class="stat-card__sub">z {{ report.summary.total_checks ?? totalChecks }} sprawdzanych</div>
-        </div>
       </div>
 
       <!-- Rozklad wedlug filarow WCAG -->
@@ -137,6 +127,8 @@
           </div>
         </div>
       </section>
+
+      <DeclarationStatus :report="report" :violated="violatedCriteria" />
     </section>
 
     <!-- ====================================================
@@ -185,7 +177,7 @@
         <span class="no-issues__icon" aria-hidden="true">✅</span>
         <p class="no-issues__text">
           {{ activeSeverityFilter === 'all'
-            ? 'Nie wykryto problemów — sprawdzane kryteria WCAG 2.1 AA są spełnione.'
+            ? 'Testy automatyczne nie wykryły naruszeń. Nie oznacza to zgodności — część kryteriów wymaga testu ręcznego.'
             : 'Brak problemów w wybranej kategorii.' }}
         </p>
       </div>
@@ -284,6 +276,7 @@
 <script setup>
 import { ref, computed } from "vue"
 import IssueCard from "@/components/results/IssueCard.vue"
+import DeclarationStatus from "@/components/results/DeclarationStatus.vue"
 
 // ── Props & Emits ──────────────────────────────────────────────────────────
 
@@ -345,16 +338,6 @@ const handleTabKeydown = (event, currentIndex) => {
   tabButtons[newIndex]?.focus()
 }
 
-// ── Compliance ────────────────────────────────────────────────────────────
-
-/** Kolor compliance wg wartosci procentowej */
-const complianceColor = computed(() => {
-  const pct = props.report.summary.compliance_percentage
-  if (pct >= 80) return "var(--color-success)"   // 5.45:1 ✅
-  if (pct >= 60) return "var(--color-warning)"   // 4.83:1 ✅
-  return "var(--color-error)"                    // 5.89:1 ✅
-})
-
 const SEVERITY_LABELS = { critical: "Krytyczny", major: "Poważny", minor: "Drobny", warning: "Ostrzeżenie" }
 const severityLabel = (severity) => SEVERITY_LABELS[severity] ?? severity
 
@@ -370,12 +353,13 @@ const problemsLabel = (n) => {
 
 const totalIssues = computed(() => props.report.issues?.length ?? 0)
 
-const passedChecks = computed(() => {
-  const s = props.report.summary
-  return (s.total_checks ?? 50) - (s.critical_errors + s.major_errors + (s.minor_warnings ?? s.minor_errors ?? 0))
-})
-
-const totalChecks = computed(() => props.report.summary.total_checks ?? 50)
+/** Liczba różnych kryteriów z naruszeniami (bez ostrzeżeń) — jak report_texts.violated_criteria */
+const violatedCriteria = computed(() => new Set(
+  (props.report.issues ?? [])
+    .filter((i) => i.severity !== "warning")
+    .map((i) => /\d+\.\d+\.\d+/.exec(i.wcag_criterion ?? "")?.[0])
+    .filter(Boolean)
+).size)
 
 /** Filary WCAG — liczba problemów w każdym filarze */
 const wcagPillars = computed(() => {
@@ -655,14 +639,9 @@ const formatDate = (dateString) => {
   margin-bottom: var(--spacing-xs);
 }
 
-.stat-card__unit {
-  font-size: var(--font-size-2xl);
-}
-
 .stat-card__value--critical { color: var(--color-error); }
 .stat-card__value--major    { color: var(--color-warning); }
 .stat-card__value--minor    { color: var(--color-info); }
-.stat-card__value--passed   { color: var(--color-success); }
 
 .stat-card__label {
   font-size: var(--font-size-sm);

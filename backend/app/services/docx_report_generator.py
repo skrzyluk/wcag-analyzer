@@ -15,6 +15,11 @@ from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 
+from app.data.report_texts import (
+    DISCLAIMER, TOTAL_CRITERIA, violated_criteria,
+)
+from app.services.issue_mapper import client_summary, coverage_matrix, coverage_text
+
 
 # ── Kolory ─────────────────────────────────────────────────────────────────
 
@@ -32,6 +37,47 @@ _COLOR_MINOR_BG  = "E2EFDA"
 
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
+
+def _mark_header(row) -> None:
+    """Wiersz nagłówka tabeli (powtarzany na każdej stronie, rozpoznawany przez czytniki ekranu)."""
+    flag = OxmlElement("w:tblHeader")
+    flag.set(qn("w:val"), "true")
+    row._tr.get_or_add_trPr().append(flag)
+
+
+def _box(paragraph) -> None:
+    """Ramka wokół akapitu (ramka „Wynik”) — bez tabeli układu, czytelna dla czytników ekranu."""
+    bdr = OxmlElement("w:pBdr")
+    for side in ("top", "left", "bottom", "right"):
+        e = OxmlElement(f"w:{side}")
+        for k, v in (("val", "single"), ("sz", "12"), ("space", "6"), ("color", _COLOR_HEADER_BG)):
+            e.set(qn(f"w:{k}"), v)
+        bdr.append(e)
+    paragraph._p.get_or_add_pPr().append(bdr)
+
+
+def _add_table(doc, headers: tuple, rows: list, widths_cm: tuple):
+    """Tabela z wierszem nagłówka powtarzanym na każdej stronie (czytniki ekranu, kontrola dostępności Worda)."""
+    table = doc.add_table(rows=1, cols=len(headers))
+    table.style = "Table Grid"
+    hdr = table.rows[0]
+    _mark_header(hdr)
+    for cell, text in zip(hdr.cells, headers):
+        cell.text = text
+        run = cell.paragraphs[0].runs[0]
+        run.bold, run.font.size, run.font.color.rgb = True, Pt(9), _COLOR_WHITE
+        _set_cell_bg(cell, _COLOR_HEADER_BG)
+    for values in rows:
+        cells = table.add_row().cells
+        for cell, value in zip(cells, values):
+            cell.text = str(value)
+            if cell.paragraphs[0].runs:
+                cell.paragraphs[0].runs[0].font.size = Pt(9)
+    for col, width in zip(table.columns, widths_cm):
+        for cell in col.cells:
+            cell.width = Cm(width)
+    return table
+
 
 def _set_cell_bg(cell, hex_color: str) -> None:
     """Ustaw kolor tła komórki tabeli (przez XML)."""
@@ -112,11 +158,17 @@ class DOCXReportGenerator:
 
     def _build(self, report: dict) -> Document:
         doc = Document()
+        doc.core_properties.title = "Raport audytu dostępności WCAG 2.1 AA"
+        doc.core_properties.language = "pl-PL"
+        lang = OxmlElement("w:lang")
+        lang.set(qn("w:val"), "pl-PL")
+        doc.styles["Normal"].element.get_or_add_rPr().append(lang)
         self._set_margins(doc)
-        self._add_title(doc, report)
-        self._add_metadata(doc, report)
+        self._add_client_page(doc, report)
+        doc.add_page_break()
         self._add_summary(doc, report)
         self._add_issues(doc, report)
+        self._add_coverage(doc, report)
         self._add_footer_note(doc)
         return doc
 
@@ -127,110 +179,69 @@ class DOCXReportGenerator:
             section.left_margin   = Cm(2.5)
             section.right_margin  = Cm(2)
 
-    # ── Tytuł ───────────────────────────────────────────────────────────────
+    # ── Strona 1: dla zleceniodawcy ─────────────────────────────────────────
 
-    def _add_title(self, doc: Document, report: dict) -> None:
-        p = doc.add_paragraph()
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        run = p.add_run("Raport audytu dostępności WCAG 2.1 AA")
-        run.bold = True
-        run.font.size = Pt(18)
-        run.font.color.rgb = _COLOR_PRIMARY
-
-        doc.add_paragraph()  # odstęp
-
-    # ── Metadane ────────────────────────────────────────────────────────────
-
-    def _add_metadata(self, doc: Document, report: dict) -> None:
-        filename = report.get("filename", "—")
-        date_raw = report.get("analysis_date", "")
-        try:
-            dt = datetime.datetime.fromisoformat(date_raw.rstrip("Z"))
-            date_str = dt.strftime("%d.%m.%Y %H:%M")
-        except Exception:
-            date_str = date_raw or "—"
-
+    def _add_client_page(self, doc: Document, report: dict) -> None:
+        cs = client_summary(report)
         page_url = report.get("page_url", "")
-        page_title = report.get("page_title", "")
 
-        table = doc.add_table(rows=0, cols=2)
-        table.style = "Table Grid"
-        table.alignment = WD_TABLE_ALIGNMENT.LEFT
-
-        def _meta_row(label: str, value: str) -> None:
-            row = table.add_row()
-            row.cells[0].text = label
-            row.cells[0].paragraphs[0].runs[0].bold = True
-            row.cells[0].paragraphs[0].runs[0].font.size = Pt(10)
-            row.cells[1].text = value
-            row.cells[1].paragraphs[0].runs[0].font.size = Pt(10)
-            _set_cell_bg(row.cells[0], "D6DCE4")
-
-        _meta_row("Plik źródłowy", filename)
-        _meta_row("Data analizy", date_str)
-        if page_title:
-            _meta_row("Tytuł strony", page_title)
+        doc.add_heading("Raport audytu dostępności WCAG 2.1 AA", level=0)
+        meta = [("Serwis", cs["site"]), ("Data analizy", cs["date"]), ("Liczba zbadanych stron", cs["pages"]),
+                ("Rodzaj podmiotu", cs["entity"]["label"]), ("Podstawa prawna", cs["entity"]["act"]),
+                ("Silnik analizy", cs["engine"])] + cs["scope"]
+        meta += [("Nie zbadano", f"{x['name']} — {x['reason']}") for x in cs["not_scanned"]]
+        if report.get("page_title"):
+            meta.append(("Tytuł strony", report["page_title"]))
         if page_url:
-            _meta_row("URL strony", page_url)
+            meta.append(("Adres strony", page_url))
+        _add_table(doc, ("Pozycja", "Wartość"), meta, (5, 12))
 
-        table.columns[0].width = Cm(5)
-        table.columns[1].width = Cm(13)
+        doc.add_heading("Wynik", level=1)
+        p = doc.add_paragraph()
+        _box(p)
+        run = p.add_run(cs["verdict"])
+        run.bold = True
+        run.font.size = Pt(12)
+        p.add_run(f"\nStatus deklaracji: {cs['status']}")
+        p.add_run(f"\nPokrycie: {cs['coverage_text']}")
 
-        doc.add_paragraph()
+        if cs["top"]:
+            doc.add_heading("Najważniejsze problemy", level=2)
+            _add_table(doc, ("Nr", "Kryterium", "Problem", "Stron"),
+                       [(n, t["criterion"], t["description"], t["pages"])
+                        for n, t in enumerate(cs["top"], start=1)],
+                       (1, 4.5, 10, 1.5))
+
+        doc.add_heading("Kolejność napraw", level=2)
+        for item in cs["fix_order"]:
+            doc.add_paragraph(item, style="List Number")
+
+        if cs["entity"]["notice"]:
+            doc.add_paragraph(cs["entity"]["notice"])
+        p = doc.add_paragraph()
+        p.add_run("Zastrzeżenie: ").bold = True
+        p.add_run(DISCLAIMER)
 
     # ── Podsumowanie ────────────────────────────────────────────────────────
 
     def _add_summary(self, doc: Document, report: dict) -> None:
-        h = doc.add_heading("Podsumowanie wyników", level=1)
+        h = doc.add_heading("Statystyki", level=1)
         h.runs[0].font.color.rgb = _COLOR_PRIMARY
 
         summary = report.get("summary", {})
-        compliance = summary.get("compliance_percentage", 0)
+        issues     = report.get("issues", [])
         total      = summary.get("total_issues", 0)
         critical   = summary.get("critical_errors", 0)
         major      = summary.get("major_errors", 0)
         minor      = summary.get("minor_errors", 0)
         warnings   = summary.get("warnings", 0)
-        passed     = summary.get("passed_checks", 0)
-        checks     = summary.get("total_checks", 50)
 
-        # Wynik zgodności
-        p = doc.add_paragraph()
-        p.add_run("Zgodność z WCAG 2.1 AA: ").bold = True
-        run = p.add_run(f"{compliance}%")
-        run.bold = True
-        run.font.size = Pt(14)
-        run.font.color.rgb = _COLOR_CRITICAL if compliance < 50 else (
-            _COLOR_MAJOR if compliance < 80 else _COLOR_MINOR
-        )
-
-        # Tabela statystyk
-        table = doc.add_table(rows=0, cols=2)
-        table.style = "Table Grid"
-
-        def _stat_row(label: str, value, bg: str = "FFFFFF", bold_val: bool = False) -> None:
-            row = table.add_row()
-            row.cells[0].text = label
-            row.cells[0].paragraphs[0].runs[0].font.size = Pt(10)
-            _set_cell_bg(row.cells[0], "D6DCE4")
-            row.cells[1].text = str(value)
-            row.cells[1].paragraphs[0].runs[0].font.size = Pt(10)
-            if bold_val:
-                row.cells[1].paragraphs[0].runs[0].bold = True
-            _set_cell_bg(row.cells[1], bg)
-
-        _stat_row("Sprawdzonych kryteriów", checks)
-        _stat_row("Kryteria spełnione", passed, bg="E2EFDA", bold_val=True)
-        _stat_row("Łączna liczba problemów", total, bold_val=True)
-        _stat_row("Krytyczne", critical, bg=_COLOR_CRIT_BG, bold_val=critical > 0)
-        _stat_row("Poważne", major, bg=_COLOR_MAJOR_BG, bold_val=major > 0)
-        _stat_row("Drobne", minor, bg=_COLOR_MINOR_BG)
+        rows = [("Kryteria z naruszeniami", f"{violated_criteria(issues)} z {TOTAL_CRITERIA}"),
+                ("Łączna liczba problemów", total), ("Krytyczne", critical),
+                ("Poważne", major), ("Drobne", minor)]
         if warnings:
-            _stat_row("Ostrzeżenia", warnings)
-
-        table.columns[0].width = Cm(8)
-        table.columns[1].width = Cm(4)
-
+            rows.append(("Ostrzeżenia (do sprawdzenia)", warnings))
+        _add_table(doc, ("Miara", "Liczba"), rows, (8, 4))
         doc.add_paragraph()
 
     # ── Lista problemów ─────────────────────────────────────────────────────
@@ -286,6 +297,7 @@ class DOCXReportGenerator:
 
                 # Nagłówek wiersza z numerem i kryterium
                 row = table.add_row()
+                _mark_header(row)
                 row.cells[0].merge(row.cells[1])
                 row.cells[0].text = f"{idx}. {criterion}"
                 r = row.cells[0].paragraphs[0].runs[0]
@@ -332,6 +344,20 @@ class DOCXReportGenerator:
                 table.columns[1].width = Cm(13)
 
                 doc.add_paragraph()  # odstęp między problemami
+
+    # ── Pokrycie kryteriów ──────────────────────────────────────────────────
+
+    def _add_coverage(self, doc: Document, report: dict) -> None:
+        h = doc.add_heading("Pokrycie kryteriów WCAG 2.1 AA", level=1)
+        h.runs[0].font.color.rgb = _COLOR_PRIMARY
+        doc.add_paragraph(
+            "Wynik testów automatycznych dla każdego z 50 kryteriów. Kolumnę „Ocena audytora” "
+            "uzupełnia audytor po weryfikacji ręcznej."
+        )
+        _add_table(doc, ("Kryterium", "Nazwa", "Poziom", "Wynik testów automatycznych", "Ocena audytora"),
+                   [(c["id"], c["name"], c["level"], coverage_text(c), "")
+                    for c in coverage_matrix(report.get("issues", []), report.get("not_applicable") or ())],
+                   (2, 5.5, 1.5, 5, 3.5))
 
     # ── Stopka ──────────────────────────────────────────────────────────────
 

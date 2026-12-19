@@ -33,6 +33,12 @@ Write-Host ""
 Write-Host "=== WCAG Analyzer ===" -ForegroundColor Green
 Write-Host ""
 
+# Wspolny losowy token: backend (WCAG_API_TOKEN) i Vite (VITE_API_TOKEN) dziedzicza go z tej sesji
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$env:WCAG_API_TOKEN = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+$env:VITE_API_TOKEN = $env:WCAG_API_TOKEN
+
 # ============================================================================
 # Uruchomienie Backend
 # ============================================================================

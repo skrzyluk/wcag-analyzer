@@ -1,0 +1,102 @@
+name: Release (draft)
+
+# Tag vX.Y.Z na commicie z master -> instalator per-user + ZIP (onedir), SHA256SUMS.txt, atestacja, draft release.
+# Publikacja draftu jest ręczna, po przejściu bramek G1/G2/G3.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      TAG: ${{ github.ref_name }}
+      ZIP: WCAG-Analyzer-${{ github.ref_name }}.zip
+      SETUP: WCAG-Analyzer-Setup-${{ github.ref_name }}.exe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+
+      - name: Tag = __version__ i commit z master
+        run: |
+          $v = python -c "import sys; sys.path.insert(0, 'backend'); import app; print(app.__version__)"
+          if ("v$v" -ne $env:TAG) { throw "Tag $env:TAG nie zgadza się z __version__ $v" }
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/master
+          if ($LASTEXITCODE -ne 0) { throw "Commit tagu $env:TAG nie należy do master" }
+
+      - name: Zależności (tylko z lock)
+        run: |
+          python -m venv backend\venv
+          backend\venv\Scripts\python -m pip install -r backend\requirements.lock
+          if ($LASTEXITCODE -ne 0) { throw "pip install" }
+          Push-Location frontend; npm ci; Pop-Location
+
+      - name: Testy
+        working-directory: backend
+        run: venv\Scripts\python -m pytest -q
+
+      - name: Build (frontend, licencje, PyInstaller onedir)
+        run: .\build_exe.ps1
+
+      - name: Smoke test exe
+        timeout-minutes: 2
+        run: |
+          $p = Start-Process backend\dist\WCAG-Analyzer\WCAG-Analyzer.exe -ArgumentList "--smoke" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Smoke test: kod wyjścia $($p.ExitCode)" }
+
+      - name: Instalator (Inno Setup, per-user)
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$($env:TAG.Substring(1))" installer\wcag-analyzer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC zakończył się błędem." }
+          Move-Item "installer\Output\WCAG-Analyzer-Setup-$($env:TAG.Substring(1)).exe" $env:SETUP
+
+      - name: Test instalacji i deinstalacji (bez administratora)
+        timeout-minutes: 5
+        run: |
+          Start-Process $env:SETUP -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          $dir = "$env:LOCALAPPDATA\Programs\WCAG-Analyzer"
+          foreach ($f in "WCAG-Analyzer.exe", "LICENSE", "THIRD_PARTY_NOTICES.txt") {
+            if (-not (Test-Path "$dir\$f")) { throw "Brak po instalacji: $f" }
+          }
+          $p = Start-Process "$dir\WCAG-Analyzer.exe" -ArgumentList "--smoke" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Smoke po instalacji: kod $($p.ExitCode)" }
+          Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait
+          # deinstalator kopiuje się do TEMP i kończy od razu — czekamy na usunięcie plików
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\WCAG-Analyzer.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\WCAG-Analyzer.exe") { throw "Deinstalacja nie usunęła aplikacji" }
+
+      - name: ZIP i SHA256
+        run: |
+          Compress-Archive -Path backend\dist\WCAG-Analyzer -DestinationPath $env:ZIP
+          Get-FileHash $env:SETUP, $env:ZIP -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Out-File SHA256SUMS.txt -Encoding ascii
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ${{ env.SETUP }}
+            ${{ env.ZIP }}
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:TAG $env:SETUP $env:ZIP SHA256SUMS.txt --draft --title "WCAG 2.1 AA Analyzer $env:TAG" `
+            --notes "Paczka zbudowana w GitHub Actions. Sprawdź SHA256 (SHA256SUMS.txt) przed uruchomieniem — instrukcja w README."

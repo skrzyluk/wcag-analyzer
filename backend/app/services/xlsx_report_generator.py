@@ -19,7 +19,8 @@ import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from app.services.issue_mapper import ExcelRow, PageResult, SeparatorRow
+from app.data.report_texts import DISCLAIMER
+from app.services.issue_mapper import ExcelRow, PageResult, SeparatorRow, coverage_text
 from app.services.focus_order_analyzer import FocusStep
 
 if TYPE_CHECKING:
@@ -233,8 +234,12 @@ class XLSXReportGenerator:
         self,
         pages: list[PageResult],
         focus_steps: list[FocusStep] | None = None,
+        coverage: list[dict] | None = None,
+        client: dict | None = None,
+        all_issues: list[tuple] | None = None,
+        skipped: list[tuple] | None = None,
     ) -> bytes:
-        self._build(pages, focus_steps)
+        self._build(pages, focus_steps, coverage, client, all_issues, skipped)
         buf = io.BytesIO()
         self.wb.save(buf)
         buf.seek(0)
@@ -245,8 +250,12 @@ class XLSXReportGenerator:
         pages: list[PageResult],
         path: str,
         focus_steps: list[FocusStep] | None = None,
+        coverage: list[dict] | None = None,
+        client: dict | None = None,
+        all_issues: list[tuple] | None = None,
+        skipped: list[tuple] | None = None,
     ) -> str:
-        self._build(pages, focus_steps)
+        self._build(pages, focus_steps, coverage, client, all_issues, skipped)
         self.wb.save(path)
         return path
 
@@ -256,12 +265,58 @@ class XLSXReportGenerator:
         self,
         pages: list[PageResult],
         focus_steps: list[FocusStep] | None,
+        coverage: list[dict] | None = None,
+        client: dict | None = None,
+        all_issues: list[tuple] | None = None,
+        skipped: list[tuple] | None = None,
     ) -> None:
+        if client is not None:  # client_summary() z issue_mapper — pierwszy arkusz
+            rows = [("Serwis", client["site"]), ("Data analizy", client["date"]),
+                    ("Liczba zbadanych stron", client["pages"]),
+                    ("Rodzaj podmiotu", client["entity"]["label"]), ("Podstawa prawna", client["entity"]["act"]),
+                    ("Silnik analizy", client["engine"])] + client["scope"]
+            rows += [(f"Nie zbadano {n}", f"{x['name']} — {x['reason']}")
+                     for n, x in enumerate(client["not_scanned"], start=1)]
+            rows += [("Wynik", client["verdict"]),
+                    ("Status deklaracji", client["status"]), ("Pokrycie", client["coverage_text"])]
+            rows += [(f"Najważniejszy problem {n}", f"{t['criterion']} — {t['description']} (stron: {t['pages']})")
+                     for n, t in enumerate(client["top"], start=1)]
+            rows += [(f"Kolejność napraw {n}", item) for n, item in enumerate(client["fix_order"], start=1)]
+            if client["entity"]["notice"]:
+                rows.append(("Uwaga (EAA)", client["entity"]["notice"]))
+            rows.append(("Zastrzeżenie", DISCLAIMER))
+            self._create_table_sheet("Podsumowanie", "Podsumowanie audytu dostępności WCAG 2.1 AA",
+                                     ("Pozycja", "Wartość"), rows, (28, 100))
         for page in pages:
             self._create_analysis_sheet(page)
+        if all_issues is not None:  # all_issue_rows() z issue_mapper
+            self._create_table_sheet(
+                "Wszystkie problemy", "Wszystkie problemy ze wszystkich stron — wiersz na element",
+                ("Strona", "Źródło", "Kryterium", "Ważność", "Opis", "Selektor", "Kod elementu"),
+                all_issues, (40, 14, 30, 14, 60, 35, 60),
+            )
         if focus_steps is not None:
             self._create_focus_order_sheet(focus_steps)
+        if skipped:
+            self._create_table_sheet("Pominięte adresy", "Adresy serwisu znalezione, ale niezbadane",
+                                     ("Adres", "Powód"), skipped, (80, 40))
+        if coverage is not None:
+            self._create_table_sheet(
+                "Pokrycie",
+                "Pokrycie 50 kryteriów WCAG 2.1 A/AA. Kolumnę „Ocena audytora” uzupełnia człowiek "
+                "po weryfikacji ręcznej.",
+                ("Kryterium", "Nazwa", "Poziom", "Wynik testów automatycznych", "Ocena audytora"),
+                [(c["id"], c["name"], c["level"], coverage_text(c), "") for c in coverage],
+                (12, 45, 9, 42, 30),
+            )
         self._create_legend_sheet()
+        # Treść audytowanej strony nie może stać się formułą: openpyxl robi formułę z "=...",
+        # a "+", "-", "@", tab, CR i tak zapisuje jako tekst. Generator sam formuł nie używa.
+        for ws in self.wb.worksheets:
+            for row in ws.iter_rows():
+                for c in row:
+                    if c.data_type == "f":
+                        c.data_type = "s"
 
     # ------------------------------------------------------------------
     # Arkusz "tabela naruszen"
@@ -282,11 +337,11 @@ class XLSXReportGenerator:
         # Wiersz 2 — opis (scalony A2:K2)
         ws.merge_cells("A2:K2")
         c = ws["A2"]
-        c.value = page.description
+        c.value = f"{page.description}\nZastrzeżenie: {DISCLAIMER}".lstrip()
         c.font  = _font(bold=True)
         c.fill  = _fill(C_DESC_BG)
         c.alignment = _align(wrap=True, horizontal="left", vertical="center")
-        ws.row_dimensions[2].height = H_DESC
+        ws.row_dimensions[2].height = H_DESC * 2
 
         # Wiersz 3 — naglowki kolumn
         for col_idx, header in enumerate(COLUMN_HEADERS, 1):
@@ -427,6 +482,36 @@ class XLSXReportGenerator:
     # ------------------------------------------------------------------
     # Arkusz "Legenda" (statyczny boilerplate)
     # ------------------------------------------------------------------
+
+    def _create_table_sheet(self, title: str, heading: str, headers: tuple,
+                            rows: list[tuple], widths: tuple, index: int | None = None) -> None:
+        """Prosty arkusz: tytuł (A1), nagłówki (wiersz 2, zamrożone, z filtrem), dane od wiersza 3."""
+        ws = self.wb.create_sheet(title=title, index=index)
+        last = get_column_letter(len(headers))
+        ws.merge_cells(f"A1:{last}1")
+        c = ws["A1"]
+        c.value = heading
+        c.font = _font(bold=True, color=C_HEADER_FG, size=11)
+        c.fill = _fill(C_HEADER_BG)
+        c.alignment = _align(wrap=True, horizontal="left", vertical="center")
+        ws.row_dimensions[1].height = 36
+        for col_idx, header in enumerate(headers, 1):
+            c = ws.cell(row=2, column=col_idx, value=header)
+            c.font = _font(bold=True, color=C_HEADER_FG)
+            c.fill = _fill(C_HEADER_BG)
+            c.alignment = _align(wrap=True, horizontal="center", vertical="center")
+            c.border = _border()
+        ws.freeze_panes = "A3"
+        ws.auto_filter.ref = f"A2:{last}2"
+        for r_idx, row in enumerate(rows, 3):
+            for col_idx, value in enumerate(row, 1):
+                c = ws.cell(row=r_idx, column=col_idx, value=value)
+                c.font = _font()
+                c.alignment = _align(wrap=True)
+                c.border = _border()
+                if r_idx % 2:
+                    c.fill = _fill(C_ZEBRA)
+        self._set_column_widths(ws, dict(enumerate(widths, 1)))
 
     def _create_legend_sheet(self) -> None:
         ws = self.wb.create_sheet(title="Legenda")

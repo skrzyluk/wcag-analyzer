@@ -106,6 +106,10 @@
       </router-view>
     </main>
 
+    <footer class="app-footer">
+      <UpdateCheck />
+    </footer>
+
   </div>
 </template>
 
@@ -114,6 +118,8 @@ import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAnalysisStore } from '@/stores/analysisStore'
 import { useUiStore } from '@/stores/uiStore'
+import { getApiToken } from '@/services/api'
+import UpdateCheck from '@/components/ui/UpdateCheck.vue'
 
 /** Reaktywny obiekt bieżącej trasy — używany do aria-current i klas aktywnych */
 const route = useRoute()
@@ -125,7 +131,10 @@ const backendOffline = ref(false)
 
 const checkBackend = async () => {
   try {
-    const res = await fetch('/api/health', { signal: AbortSignal.timeout(3000) })
+    const res = await fetch('/api/health', {
+      headers: { 'X-App-Token': await getApiToken() },
+      signal: AbortSignal.timeout(3000)
+    })
     backendOffline.value = !res.ok
     if (res.ok) {
       console.log('[App] Backend: OK')
@@ -194,6 +203,13 @@ main:focus { outline: none; }
 /* ============================================================
    HEADER — neutralne tło, działa w obu motywach
 ============================================================ */
+
+.app-footer {
+  max-width: var(--layout-max-width);
+  margin: 0 auto;
+  padding: var(--spacing-xl) var(--spacing-lg);
+  border-top: 1px solid var(--color-border-light);
+}
 
 .app-header {
   position: sticky;

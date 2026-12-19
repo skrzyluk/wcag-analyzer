@@ -103,7 +103,7 @@ class TestIssueFromDict:
         assert issue.id == "i1"
         assert issue.severity == "critical"
         assert len(issue.affected_elements) == 1
-        assert issue.affected_elements[0].tag == "img"
+        assert issue.affected_elements[0]["tag"] == "img"
 
     def test_missing_elements(self):
         d = {
@@ -128,7 +128,7 @@ class TestIssueFromDict:
             ],
         }
         issue = Issue.from_dict(d)
-        assert issue.affected_elements[0].html_after == '<img alt="ok">'
+        assert issue.affected_elements[0]["html_after"] == '<img alt="ok">'
 
 
 # ---------------------------------------------------------------------------

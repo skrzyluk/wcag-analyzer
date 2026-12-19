@@ -278,9 +278,11 @@ const handleMenuKeydown = (event) => {
 ============================================================ */
 
 const handleClickOutside = (event) => {
-  if (containerRef.value && !containerRef.value.contains(event.target)) {
-    closeMenu()
-    isOpen.value = false // bez przywracania focusu — kliknięto poza
+  // Tylko otwarte menu i bez closeMenu(): przeniesienie focusu na przycisk przewijało stronę
+  // między mousedown a mouseup, więc kliknięcia niżej w raporcie (np. radio) przepadały
+  if (isOpen.value && containerRef.value && !containerRef.value.contains(event.target)) {
+    isOpen.value = false
+    focusedIndex.value = -1
   }
 }
 

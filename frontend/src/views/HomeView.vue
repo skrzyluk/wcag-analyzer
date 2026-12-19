@@ -5,11 +5,42 @@
 
     <section v-if="isDesktop" class="panel" aria-labelledby="audit-title">
       <div class="panel__head">
-        <h2 id="audit-title" class="panel__title">Audyt folderu</h2>
+        <h2 id="audit-title" class="panel__title">Audyt folderu lub adresów</h2>
         <Button :loading="isAuditRunning" @click="handleChooseFolder">
           Wybierz folder…
         </Button>
       </div>
+
+      <form class="url-form" @submit.prevent="handleAuditUrls">
+        <label for="audit-urls">{{ crawlSite ? 'Adres startowy serwisu' : 'Adresy stron (jeden w wierszu, najwyżej 100)' }}</label>
+        <textarea
+          id="audit-urls"
+          v-model="urlText"
+          rows="3"
+          placeholder="https://www.przyklad.pl/"
+          spellcheck="false"
+          aria-describedby="audit-urls-help"
+        />
+        <p id="audit-urls-help" class="url-form__help">
+          Strony otwiera Microsoft Edge w trybie bez okna; adresy lokalne i sieci prywatnej są blokowane.
+        </p>
+        <label class="check">
+          <input v-model="crawlSite" type="checkbox" />
+          Cały serwis od tego adresu (mapa strony i linki; do 100 stron, głębokość 3, 1 strona na sekundę)
+        </label>
+        <label v-if="crawlSite" class="check">
+          <input v-model="ownerConsent" type="checkbox" />
+          Mam zgodę właściciela serwisu — pomiń ograniczenia robots.txt (zostanie odnotowane w raporcie)
+        </label>
+        <div class="url-form__actions">
+          <Button type="submit" variant="secondary" :loading="isAuditRunning" :disabled="!urlText.trim()">
+            {{ crawlSite ? 'Zbadaj serwis' : 'Zbadaj adresy' }}
+          </Button>
+          <Button v-if="isAuditRunning" variant="danger" :disabled="cancelling" @click="handleCancel">
+            Przerwij i zapisz
+          </Button>
+        </div>
+      </form>
 
       <div v-if="auditOutputDir" class="notice notice--success" role="status">
         <div class="notice__body">
@@ -27,25 +58,22 @@
       </div>
 
       <template v-if="entries.length">
-        <div class="progress" role="status" aria-live="polite">
+        <p class="sr-only" role="status" aria-live="polite">{{ announcement }}</p>
+        <div class="progress">
           <div class="progress__text">
             <span v-if="isAuditRunning && doneCount < entries.length">
-              Analiza plików: {{ doneCount }} z {{ entries.length }}
+              Analiza stron: {{ doneCount }} z {{ entries.length }}
             </span>
             <span v-else-if="isAuditRunning">Zapisywanie raportu zbiorczego…</span>
-            <span v-else>Przeanalizowano {{ doneCount }} z {{ entries.length }} plików</span>
+            <span v-else>Przeanalizowano {{ doneCount }} z {{ entries.length }} stron</span>
           </div>
           <progress class="progress__bar" :value="doneCount" :max="entries.length" aria-hidden="true" />
         </div>
 
         <dl class="stats" aria-label="Podsumowanie audytu">
           <div class="stats__item">
-            <dt>Pliki</dt>
+            <dt>Strony</dt>
             <dd>{{ completed.length }}<span v-if="failedCount" class="stats__note"> (+{{ failedCount }} z błędem)</span></dd>
-          </div>
-          <div class="stats__item">
-            <dt>Średnia zgodność</dt>
-            <dd>{{ averageCompliance }}</dd>
           </div>
           <div class="stats__item">
             <dt>Błędy krytyczne</dt>
@@ -59,11 +87,11 @@
 
         <div class="table-wrap">
           <table class="results">
-            <caption class="sr-only">Wyniki analizy plików z wybranego folderu</caption>
+            <caption class="sr-only">Wyniki analizy stron z bieżącego audytu</caption>
             <thead>
               <tr>
-                <th scope="col">Plik</th>
-                <th scope="col" class="num">Zgodność</th>
+                <th scope="col">Plik lub adres</th>
+                <th scope="col" class="num">Kryteria z naruszeniami</th>
                 <th scope="col" class="num">Krytyczne</th>
                 <th scope="col" class="num">Poważne</th>
                 <th scope="col" class="num">Drobne</th>
@@ -73,9 +101,9 @@
             </thead>
             <tbody>
               <tr v-for="entry in entries" :key="entry.analysis_id">
-                <th scope="row" class="results__file" :title="entry.filename">{{ entry.filename }}</th>
+                <th scope="row" class="results__file" :title="entry.engine ? `${entry.filename}\nSilnik: ${entry.engine}` : entry.filename">{{ entry.filename }}</th>
                 <template v-if="entry.status === 'completed' && entry.summary">
-                  <td class="num">{{ entry.summary.compliance_percentage }}%</td>
+                  <td class="num">{{ entry.summary.failed_criteria }} z {{ entry.summary.total_criteria }}</td>
                   <td class="num" :class="{ 'cell--bad': entry.summary.critical_errors }">{{ entry.summary.critical_errors }}</td>
                   <td class="num" :class="{ 'cell--warn': entry.summary.major_errors }">{{ entry.summary.major_errors }}</td>
                   <td class="num">{{ entry.summary.minor_errors }}</td>
@@ -152,11 +180,6 @@ const totals = computed(() => completed.value.reduce(
   { critical: 0, major: 0 }
 ))
 
-const averageCompliance = computed(() => {
-  if (!completed.value.length) return '—'
-  const sum = completed.value.reduce((acc, e) => acc + (e.summary.compliance_percentage || 0), 0)
-  return `${Math.round(sum / completed.value.length)}%`
-})
 
 /* Okno desktopowe (pywebview) — API wstrzykiwane asynchronicznie */
 const isDesktop = ref(!!window.pywebview)
@@ -174,6 +197,41 @@ const handleChooseFolder = async () => {
     folderError.value = err.message
   }
 }
+
+const urlText      = ref('')
+const crawlSite    = ref(false)
+const ownerConsent = ref(false)
+const cancelling   = ref(false)
+
+const handleAuditUrls = async () => {
+  folderError.value = null
+  const urls = urlText.value.split(/\s+/).filter(Boolean)
+  try {
+    if (crawlSite.value) await analysisStore.auditSite(urls[0], ownerConsent.value)
+    else await analysisStore.auditUrls(urls)
+  } catch (err) {
+    folderError.value = err.message
+  }
+}
+
+const handleCancel = async () => {
+  cancelling.value = true
+  try {
+    await analysisStore.cancelAudit()
+  } catch (err) {
+    folderError.value = err.message
+  } finally {
+    cancelling.value = false
+  }
+}
+
+/* Czytnik ekranu: komunikat co 10 stron i na końcu, nie przy każdej stronie */
+const announcement = computed(() => {
+  if (!entries.value.length) return ''
+  if (!isAuditRunning.value) return `Audyt zakończony: przeanalizowano ${doneCount.value} z ${entries.value.length} stron.`
+  const tens = Math.floor(doneCount.value / 10) * 10
+  return tens ? `Przeanalizowano ${tens} stron.` : 'Audyt trwa.'
+})
 
 const openOutputDir = () => window.pywebview.api.open_folder(auditOutputDir.value)
 
@@ -221,6 +279,34 @@ const handleUploadStart = async (files) => {
   align-items: center;
   justify-content: space-between;
   gap: var(--spacing-lg);
+}
+
+.url-form {
+  display: grid;
+  gap: var(--spacing-xs);
+  justify-items: start;
+  margin-top: var(--spacing-md);
+}
+
+.url-form textarea { font-family: var(--font-family-mono); }
+
+.url-form .check {
+  display: flex;
+  gap: var(--spacing-xs);
+  align-items: center;
+  margin: 0;
+  font-weight: normal;
+}
+
+.url-form__actions {
+  display: flex;
+  gap: var(--spacing-sm);
+}
+
+.url-form__help {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
 }
 
 .panel__title {

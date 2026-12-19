@@ -107,11 +107,6 @@ export const useAnalysisStore = defineStore('analysis', () => {
     currentAnalysis.value?.summary?.critical_errors ?? 0
   )
 
-  /** Procent zgodności z WCAG */
-  const compliancePercentage = computed(() =>
-    currentAnalysis.value?.summary?.compliance_percentage ?? null
-  )
-
   /** Ostatnie 10 analiz (dla paska historii) */
   const recentAnalyses = computed(() =>
     [...analyses.value]
@@ -592,6 +587,27 @@ export const useAnalysisStore = defineStore('analysis', () => {
     return files
   }
 
+  /** Audyt adresów URL w tle — postęp tak samo jak audyt folderu */
+  const auditUrls = async (urls) => {
+    auditOutputDir.value = null
+    auditError.value     = null
+    const res = await analysisService.auditUrls(urls)
+    loadPreloaded()  // fire-and-forget polling
+    return res.urls
+  }
+
+  /** Audyt całego serwisu (W3) — strony dochodzą do listy w trakcie */
+  const auditSite = async (url, ownerConsent) => {
+    auditOutputDir.value = null
+    auditError.value     = null
+    const res = await analysisService.auditSite(url, ownerConsent)
+    loadPreloaded()  // fire-and-forget polling
+    return res.start
+  }
+
+  /** „Przerwij i zapisz” — raport częściowy zapisuje backend */
+  const cancelAudit = () => analysisService.cancelAudit()
+
   /** Ustaw analizę jako bieżącą (bez API) */
   const setCurrentAnalysis = (analysis) => {
     currentAnalysis.value = analysis
@@ -681,7 +697,6 @@ export const useAnalysisStore = defineStore('analysis', () => {
     currentSummary,
     currentIssuesSorted,
     criticalCount,
-    compliancePercentage,
     recentAnalyses,
 
     // Actions
@@ -696,6 +711,9 @@ export const useAnalysisStore = defineStore('analysis', () => {
     checkBackend,
     loadPreloaded,
     auditFolder,
+    auditUrls,
+    auditSite,
+    cancelAudit,
     setCurrentAnalysis,
     clearError,
     reset,

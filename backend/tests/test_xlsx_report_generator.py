@@ -392,3 +392,30 @@ class TestLegendSheet:
         ws = wb["Legenda"]
         used = {c.column for row in ws.iter_rows(min_row=2, max_row=2) for c in row if c.value}
         assert len(used) == 3
+
+
+# ---------------------------------------------------------------------------
+# Testy: ochrona przed formułami (US-005)
+# ---------------------------------------------------------------------------
+
+DANGEROUS = ["=HYPERLINK(\"http://x\",\"klik\")", "+1+1", "-2+3", "@SUM(A1)", "\t=1+1", "\r=1+1"]
+
+
+@pytest.mark.parametrize("payload", DANGEROUS)
+def test_no_formula_in_any_sheet(payload):
+    issues = [Issue(id="i1", wcag_criterion="1.1.1 Treść", severity="critical",
+                    description=payload, recommendation=payload,
+                    affected_elements=[AffectedElement(tag="img", html_snippet=payload,
+                                                       html_after=payload)])]
+    page = make_page(issues=issues, title=payload)
+    page.description = payload
+    steps = [FocusStep(krok=payload, obszar_strony=payload, element=payload, uzasadnienie=payload)]
+    wb = make_workbook([page], focus_steps=steps)
+    seen = 0
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for c in row:
+                assert c.data_type != "f", f"{ws.title}!{c.coordinate} = {c.value!r}"
+                if isinstance(c.value, str) and payload.strip() in c.value:
+                    seen += 1
+    assert seen >= 3  # treść jest w skoroszycie jako tekst, niezmieniona

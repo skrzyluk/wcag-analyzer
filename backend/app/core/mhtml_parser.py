@@ -149,18 +149,13 @@ class MHTMLParser:
                     result.html_content = payload
                 html_part = part
 
-            elif ct == "text/css":
-                charset = self._get_charset(part)
-                if isinstance(payload, bytes):
-                    css_chunks.append(payload.decode(charset, errors="replace"))
-                else:
-                    css_chunks.append(str(payload))
-
-            elif ct.startswith("image/") or ct in (
-                "application/javascript", "text/javascript",
-                "application/json", "font/woff", "font/woff2",
-                "font/ttf", "application/font-woff",
-            ):
+            else:  # każda inna część (CSS, obrazy, fonty, ramki) — zasób dla przeglądarki
+                if ct == "text/css":
+                    charset = self._get_charset(part)
+                    if isinstance(payload, bytes):
+                        css_chunks.append(payload.decode(charset, errors="replace"))
+                    else:
+                        css_chunks.append(str(payload))
                 resources.append(MHTMLResource(
                     content_type=ct,
                     content_id=part.get("Content-ID", ""),

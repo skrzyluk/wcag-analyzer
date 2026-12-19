@@ -293,6 +293,15 @@ textarea {
   width: 100%;
 }
 
+/* Radio i checkbox: natywny rozmiar — width: 100% i padding powyżej rozciągały je na całą szerokość */
+input[type="checkbox"],
+input[type="radio"] {
+  width: auto;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
 textarea {
   resize: vertical;
   min-height: 100px;

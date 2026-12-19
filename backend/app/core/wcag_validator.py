@@ -35,6 +35,19 @@ class Issue:
     recommendation:   str
     affected_elements: list[dict] = field(default_factory=list)
     # affected_elements: [{"tag": str, "html_snippet": str, "html_after": str}]
+    rule_id:          str = ""    # nazwa reguly, np. "1_1_1_alt_text" (ustawia validate())
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Issue":
+        return cls(
+            id=str(d.get("id", "")),
+            wcag_criterion=d.get("wcag_criterion", ""),
+            severity=d.get("severity", "minor"),
+            description=d.get("description", ""),
+            recommendation=d.get("recommendation", ""),
+            affected_elements=list(d.get("affected_elements", [])),
+            rule_id=d.get("rule_id", ""),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -191,6 +204,8 @@ class WCAGValidator:
         for checker in checkers:
             try:
                 issues = checker(soup)
+                for issue in issues:
+                    issue.rule_id = checker.__name__.removeprefix("check_")
                 all_issues.extend(issues)
             except Exception:
                 pass  # Checker nie blokuje pozostalych

@@ -107,6 +107,25 @@ const fetchWithTimeout = (url, options, timeoutMs) => {
     .finally(() => clearTimeout(timer))
 }
 
+// ── Token API ──────────────────────────────────────────────────────────────
+
+/**
+ * Backend przyjmuje /api/* tylko z nagłówkiem X-App-Token. W oknie desktopowym token
+ * daje pywebview (API wstrzykiwane asynchronicznie), w dev — VITE_API_TOKEN z start.ps1.
+ * Poza oknem i bez zmiennej po 3 s zwracamy '' — serwer odpowie 401 zamiast wiecznego czekania.
+ */
+let tokenPromise = null
+export const getApiToken = () => (tokenPromise ??= (async () => {
+  if (import.meta.env.VITE_API_TOKEN) return import.meta.env.VITE_API_TOKEN
+  if (!window.pywebview?.api) {
+    await new Promise(resolve => {
+      window.addEventListener('pywebviewready', resolve, { once: true })
+      setTimeout(resolve, 3000)
+    })
+  }
+  return (await window.pywebview?.api?.get_token?.()) || ''
+})())
+
 // ── Pomocnicze — sleep dla retry ───────────────────────────────────────────
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
@@ -159,7 +178,7 @@ export const apiClient = {
 
     const fetchOptions = {
       ...options,
-      headers: { ...defaultHeaders, ...options.headers }
+      headers: { ...defaultHeaders, 'X-App-Token': await getApiToken(), ...options.headers }
     }
 
     let response
@@ -249,7 +268,10 @@ export const apiClient = {
     const url = `${this.baseURL}${endpoint}`
     let response
     try {
-      response = await fetchWithTimeout(url, { method: 'GET', ...options }, DEFAULT_TIMEOUT_MS)
+      response = await fetchWithTimeout(url, {
+        method: 'GET', ...options,
+        headers: { 'X-App-Token': await getApiToken(), ...options.headers }
+      }, DEFAULT_TIMEOUT_MS)
     } catch (err) {
       const isTimeout = err.name === 'AbortError'
       throw new ApiError(
@@ -383,6 +405,20 @@ export const analysisService = {
   },
 
   /**
+   * Status deklaracji wybrany przez audytora (null = do uzupełnienia).
+   * Serwer odrzuca „zgodna” przy naruszeniach i bez potwierdzenia weryfikacji ręcznej.
+   */
+  setDeclarationStatus(analysisId, status, manualVerified) {
+    return apiClient.post(`/api/report/${analysisId}/declaration-status`,
+      { status, manual_verified: manualVerified })
+  },
+
+  /** Rodzaj podmiotu: 'publiczny' (ustawa 2019) albo 'prywatny' (EAA). */
+  setEntityType(analysisId, entityType) {
+    return apiClient.post(`/api/report/${analysisId}/entity-type`, { entity_type: entityType })
+  },
+
+  /**
    * Usuń raport i powiązane dane.
    * @param   {string}  analysisId
    * @returns {Promise<{ deleted: boolean }>}
@@ -420,6 +456,30 @@ export const analysisService = {
   },
 
   /**
+   * Audyt adresów URL (Edge + axe-core) w tle; postęp przez getPreloaded().
+   * @param {string[]} urls
+   * @returns {Promise<{ urls: number }>}
+   */
+  auditUrls(urls) {
+    return apiClient.post('/api/audit-url', { urls })
+  },
+
+  /**
+   * Audyt całego serwisu (sitemap.xml, potem linki na tym samym hoście).
+   * @param {string} url - adres startowy
+   * @param {boolean} ownerConsent - „Mam zgodę właściciela”: pomija robots.txt (odnotowane w raporcie)
+   * @returns {Promise<{ start: string }>}
+   */
+  auditSite(url, ownerConsent) {
+    return apiClient.post('/api/audit-site', { url, owner_consent: ownerConsent })
+  },
+
+  /** „Przerwij i zapisz” bieżący audyt. */
+  cancelAudit() {
+    return apiClient.post('/api/audit-cancel', {})
+  },
+
+  /**
    * Postęp audytu folderu: lista analiz + stan audytu.
    * @returns {Promise<{ preloaded: object[], total: number, running: boolean, output_dir: string|null, error: string|null }>}
    */
@@ -442,9 +502,8 @@ export const analysisService = {
 
 /**
  * @typedef {object} Summary
- * @property {number} compliance_percentage
- * @property {number} total_checks
- * @property {number} passed_checks
+ * @property {number} failed_criteria   - liczba kryteriów z naruszeniami
+ * @property {number} total_criteria    - zawsze 50 (WCAG 2.1 A + AA)
  * @property {number} critical_errors
  * @property {number} major_errors
  * @property {number} minor_errors

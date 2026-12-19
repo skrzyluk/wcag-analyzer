@@ -13,3 +13,5 @@ openpyxl
 python-docx
 pywebview
 pyinstaller
+pip-licenses
+playwright

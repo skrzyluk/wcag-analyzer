@@ -7,6 +7,9 @@ Endpoints:
   POST /api/upload             - upload pojedynczego pliku MHTML
   POST /api/upload-batch       - upload wielu plików MHTML naraz
   POST /api/audit-folder       - audyt folderu MHTML -> raport zbiorczy na Pulpicie
+  POST /api/audit-url          - audyt adresów URL (Edge + axe-core) -> raport zbiorczy na Pulpicie
+  POST /api/audit-site         - audyt całego serwisu (sitemap + linki) -> raport zbiorczy na Pulpicie
+  POST /api/audit-cancel       - „Przerwij i zapisz”: raport częściowy z dotychczasowych stron
   GET  /api/preloaded          - postęp audytu folderu
   POST /api/analyze/{id}       - uruchom analizę WCAG
   GET  /api/status/{id}        - status analizy (polling)
@@ -14,40 +17,55 @@ Endpoints:
   GET  /api/export/{id}/{fmt}  - eksport HTML/PDF/JSON/XLSX
 """
 
-from fastapi import FastAPI, UploadFile, File, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi import FastAPI, UploadFile, File, HTTPException, Request
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse, Response
 from typing import List
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 import asyncio
+import dataclasses
 import os
 import re
+import secrets
 import uuid, time, datetime
 from pathlib import Path
 
+from app import __version__
+from app.data.report_texts import (
+    DECLARATION_STATUSES, ENTITY_PRIVATE, ENTITY_PUBLIC, TOTAL_CRITERIA, violated_criteria,
+)
 from app.report_generator import generate_html_report, generate_pdf_report
 
 app = FastAPI(
     title="WCAG 2.1 AA Analyzer API",
     description="Lokalna analiza dostępności plików MHTML",
-    version="1.0.0-dev"
+    version=__version__
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origin_regex=r"^http://(localhost|127\.0\.0\.1):\d+$",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["Content-Disposition"],
-)
+# Token API: desktop.py ustawia losowy przy starcie; tryb dev (start.ps1) podaje go w WCAG_API_TOKEN.
+# Bez tokenu API odrzuca wszystko — inna strona w przegladarce nie wysle uploadu/eksportu do serwera.
+app.state.api_token = os.environ.get("WCAG_API_TOKEN", "")
+
+
+@app.middleware("http")
+async def require_api_token(request: Request, call_next):
+    if request.url.path.startswith("/api"):
+        expected = request.app.state.api_token.encode()
+        given = request.headers.get("x-app-token", "").encode()
+        if not expected or not secrets.compare_digest(given, expected):
+            return JSONResponse({"detail": "Brak lub nieprawidłowy token aplikacji."}, status_code=401)
+    return await call_next(request)
+
+
+# Dodany po tokenie = sprawdzany przed nim. Obcy Host (DNS rebinding) -> 400.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
 _store: dict = {}
 MAX_FILE_SIZE = 50 * 1024 * 1024
 MAX_BATCH_FILES = 40
 
 _preloaded_analyses: list[str] = []
-_audit_state: dict = {"running": False, "output_dir": None, "error": None}
+_audit_state: dict = {"running": False, "output_dir": None, "error": None, "cancel": False}
 
 
 def _download_headers(filename: str) -> dict:
@@ -81,18 +99,6 @@ def _combine_analysis_reports(analysis_ids: List[str]) -> dict:
     combined_id = str(uuid.uuid4())
     combined_issues = []
     source_reports = []
-    compliance_values = []
-
-    summary = {
-        "total_checks": 0,
-        "total_issues": 0,
-        "critical_errors": 0,
-        "major_errors": 0,
-        "minor_errors": 0,
-        "warnings": 0,
-        "passed_checks": 0,
-        "compliance_percentage": 0,
-    }
 
     for report_index, report in enumerate(reports, start=1):
         filename = report.get("filename", f"plik-{report_index}.mhtml")
@@ -102,12 +108,6 @@ def _combine_analysis_reports(analysis_ids: List[str]) -> dict:
             "summary": report.get("summary", {}),
         })
 
-        report_summary = report.get("summary", {})
-        for key in ("total_checks", "total_issues", "critical_errors",
-                    "major_errors", "minor_errors", "warnings", "passed_checks"):
-            summary[key] += int(report_summary.get(key, 0) or 0)
-        compliance_values.append(float(report_summary.get("compliance_percentage", 0) or 0))
-
         for issue_index, issue in enumerate(report.get("issues", []), start=1):
             combined_issue = dict(issue)
             combined_issue["id"] = f"{report.get('analysis_id', report_index)}-{issue.get('id', issue_index)}"
@@ -115,10 +115,15 @@ def _combine_analysis_reports(analysis_ids: List[str]) -> dict:
             combined_issue["source_analysis_id"] = report.get("analysis_id")
             combined_issues.append(combined_issue)
 
-    summary["total_issues"] = len(combined_issues)
-    summary["compliance_percentage"] = round(sum(compliance_values) / len(compliance_values))
+    summary = _build_summary(combined_issues)
 
+    hosts = [urlparse(r.get("page_url") or "").netloc for r in reports]
+    engines = list(dict.fromkeys(r.get("engine") for r in reports if r.get("engine")))
+    # „Nie dotyczy?” tylko gdy axe zbadał każdą stronę i na żadnej nie znalazł elementów
+    na_sets = [set(r.get("not_applicable") or []) for r in reports]
+    na = set.intersection(*na_sets) if all("axe-core" in (r.get("engine") or "") for r in reports) else set()
     combined_report = {
+        "site": max(set(hosts) - {""}, key=hosts.count, default=""),  # najczęstszy host
         "analysis_id": combined_id,
         "file_id": None,
         "filename": f"Raport zbiorczy - {len(reports)} plików",
@@ -129,37 +134,27 @@ def _combine_analysis_reports(analysis_ids: List[str]) -> dict:
         "issues": combined_issues,
         "source_reports": source_reports,
         "combined": True,
+        "engine": "; ".join(engines),
+        "not_applicable": sorted(na),
     }
     _store[combined_id] = combined_report
     return combined_report
 
 
 def _build_summary(issues: list) -> dict:
-    """Buduje słownik summary na podstawie listy Issue (dataclass lub dict)."""
-    WCAG_TOTAL_CHECKS = 50  # ~50 kryteriow WCAG 2.1 A+AA
-
+    """Buduje słownik summary na podstawie listy Issue (dataclass lub dict). Bez procentu zgodności."""
     def _sev(issue):
-        if hasattr(issue, "severity"):
-            return issue.severity
-        return issue.get("severity", "")
+        return issue.severity if hasattr(issue, "severity") else issue.get("severity", "")
 
-    critical = sum(1 for i in issues if _sev(i) == "critical")
-    major    = sum(1 for i in issues if _sev(i) == "major")
-    minor    = sum(1 for i in issues if _sev(i) == "minor")
-    warnings = sum(1 for i in issues if _sev(i) == "warning")
-    total    = len(issues)
-    passed   = max(0, WCAG_TOTAL_CHECKS - total)
-    compliance = round(max(0.0, 100.0 * (WCAG_TOTAL_CHECKS - critical - major) / WCAG_TOTAL_CHECKS))
-
+    sev = [_sev(i) for i in issues]
     return {
-        "total_checks":          WCAG_TOTAL_CHECKS,
-        "total_issues":          total,
-        "critical_errors":       critical,
-        "major_errors":          major,
-        "minor_errors":          minor,
-        "warnings":              warnings,
-        "passed_checks":         passed,
-        "compliance_percentage": compliance,
+        "total_issues":    len(issues),
+        "critical_errors": sev.count("critical"),
+        "major_errors":    sev.count("major"),
+        "minor_errors":    sev.count("minor"),
+        "warnings":        sev.count("warning"),
+        "failed_criteria": violated_criteria(issues),
+        "total_criteria":  TOTAL_CRITERIA,
     }
 
 
@@ -186,6 +181,7 @@ def _issue_to_dict(issue) -> dict:
         "description":       issue.description,
         "recommendation":    issue.recommendation,
         "affected_elements": affected,
+        "rule_id":           getattr(issue, "rule_id", ""),
     }
 
 
@@ -193,35 +189,64 @@ def _issue_to_dict(issue) -> dict:
 # ANALIZA — sync helper (używany przez endpoint i autoload)
 # ----------------------------------------------
 
+def _complete(analysis_id: str, audit, page_title: str, page_url: str) -> None:
+    _store[analysis_id].update({
+        "status":            "completed",
+        "progress":          100,
+        "analysis_date":     datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
+        "summary":           _build_summary(audit.issues),
+        "issues":            [_issue_to_dict(i) for i in audit.issues],
+        "parsed_html":       audit.html,
+        "page_title":        page_title,
+        "page_url":          page_url,
+        "engine":            audit.engine,
+        "missing_resources": audit.missing_resources,
+        "not_applicable":    audit.not_applicable,
+    })
+
+
 def _run_analysis_sync(file_id: str, analysis_id: str) -> None:
     """Synchroniczna pipeline analizy WCAG. Zapisuje wynik do _store (bez HTTPException)."""
     try:
+        from app.core.browser_audit import audit_mhtml
         from app.core.mhtml_parser import MHTMLParser
-        from app.core.wcag_validator import WCAGValidator
 
-        raw_content = _store[file_id]["content"]
-        parsed = MHTMLParser().parse(raw_content)
-        soup = parsed.get_soup()
-        issues_raw = WCAGValidator().validate(soup, url=parsed.url)
-        issues_dict = [_issue_to_dict(i) for i in issues_raw]
-        summary = _build_summary(issues_raw)
-
-        _store[analysis_id].update({
-            "status":        "completed",
-            "progress":      100,
-            "analysis_date": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
-            "summary":       summary,
-            "issues":        issues_dict,
-            "parsed_html":   parsed.html_content,
-            "page_title":    parsed.page_title,
-            "page_url":      parsed.url,
-        })
+        parsed = MHTMLParser().parse(_store[file_id]["content"])
+        _complete(analysis_id, audit_mhtml(parsed), parsed.page_title, parsed.url)
     except Exception as exc:
         _store[analysis_id].update({
             "status":       "error",
             "progress":     0,
             "error_detail": str(exc),
         })
+
+
+def _title(html: str) -> str:
+    m = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+    return m.group(1).strip() if m else ""
+
+
+def _new_url_entry(url: str) -> str:
+    analysis_id = str(uuid.uuid4())
+    _store[analysis_id] = {"analysis_id": analysis_id, "file_id": None, "filename": url,
+                           "source_rel_path": url, "status": "pending", "progress": 0,
+                           "created_at": time.time(), "preloaded": True}
+    _preloaded_analyses.append(analysis_id)
+    return analysis_id
+
+
+CANCELLED = "Nie zbadano: audyt przerwany"
+
+
+def _run_url_analysis_sync(analysis_id: str, url: str) -> None:
+    """Audyt adresu URL w Edge. Błąd (także brak przeglądarki) = strona „nie zbadano”."""
+    try:
+        from app.core.browser_audit import audit_url
+
+        audit = audit_url(url)
+        _complete(analysis_id, audit, _title(audit.html), url)
+    except Exception as exc:
+        _store[analysis_id].update(status="error", progress=0, error_detail=f"Nie zbadano: {exc}")
 
 
 # ----------------------------------------------
@@ -264,20 +289,43 @@ def _new_output_dir() -> Path:
     return out
 
 
-def _save_audit_summary(analysis_ids: list[str]) -> Path:
+def _save_audit_summary(analysis_ids: list[str], scope: dict | None = None) -> Path:
     """Zapisuje jeden zbiorczy XLSX i jeden zbiorczy DOCX dla wszystkich ukończonych analiz."""
-    from app.services.issue_mapper import IssueMapper, resolve_page_prefix
+    from app.services.issue_mapper import (
+        IssueMapper, SHARED_PREFIX, all_issue_rows, client_summary, coverage_matrix, group_issues,
+        resolve_page_prefix,
+    )
     from app.services.xlsx_report_generator import XLSXReportGenerator
     from app.services.docx_report_generator import DOCXReportGenerator
 
     completed = [a for a in analysis_ids if _store.get(a, {}).get("status") == "completed"]
     if not completed:
-        raise RuntimeError("Żaden plik nie został poprawnie przeanalizowany.")
+        raise RuntimeError("Żadna strona nie została poprawnie przeanalizowana.")
 
-    mapper, pages, used = IssueMapper(), [], set()
-    for analysis_id in completed:
+    # Grupy liczone raz; ten sam problem na >=2 stronach = WSPÓLNE (arkusz "Wspólne", jeden wpis w DOCX)
+    names = {a: _store[a].get("source_rel_path") or _store[a].get("filename", "") for a in analysis_ids if a in _store}
+    groups = group_issues([(a, _store[a].get("issues", [])) for a in completed])
+    shared = [g for g in groups if g.shared]
+
+    mapper, pages, used = IssueMapper(), [], {"wspólne"}
+    if shared:
+        pages.append(mapper.map_page(
+            issues=[dataclasses.replace(g.issue, description=(
+                f"{g.issue.description}\n\nWystępuje na stronach ({len(g.pages)}): "
+                + ", ".join(names[a] for a in g.pages))) for g in shared],
+            sheet_name="Wspólne",
+            title="Problemy wspólne — ten sam element na co najmniej 2 stronach",
+            description="Naprawa w szablonie lub wspólnym komponencie usuwa problem ze wszystkich wymienionych stron.",
+            prefix=SHARED_PREFIX,
+            shared=True,
+        ))
+    for index, analysis_id in enumerate(completed, start=1):
         r = _store[analysis_id]
-        base = r.get("filename", "raport").rsplit(".", 1)[0]
+        base = r.get("filename", "raport")
+        if base.lower().endswith((".mhtml", ".mht")):
+            base = base.rsplit(".", 1)[0]
+        else:  # adres URL: host + ścieżka
+            base = re.sub(r"^https?://(www\.)?", "", base).rstrip("/")
         # Nazwa arkusza Excel: max 31 znakow, bez []:*?/\ i unikalna
         clean = re.sub(r"[\[\]:*?/\\]", "_", base) or "Analiza"
         sheet, n = clean[:31], 2
@@ -287,16 +335,34 @@ def _save_audit_summary(analysis_ids: list[str]) -> Path:
             n += 1
         used.add(sheet.lower())
         pages.append(mapper.map_page(
-            issues=r.get("issues", []),
+            issues=[g.issue for g in groups if g.pages == [analysis_id]],
             sheet_name=sheet,
             title=f"{sheet} — audyt WCAG 2.1 AA",
-            description=f"Plik źródłowy: {r.get('source_rel_path') or r.get('filename', '')}",
-            prefix=resolve_page_prefix(base),
+            description=f"Źródło: {names[analysis_id]} · Silnik: {r.get('engine', '—')}"
+                        + (f" · Brakujące zasoby MHTML: {r['missing_resources']}" if r.get("missing_resources") else ""),
+            prefix=resolve_page_prefix(index),
         ))
 
+    combined = _combine_analysis_reports(completed)
+    combined["issues"] = [
+        {**_issue_to_dict(g.issue), "id": f"G{n}", "page_count": len(g.pages),
+         "source_file": ", ".join(names[a] for a in g.pages)}
+        for n, g in enumerate(groups, start=1)
+    ]
+    combined["summary"] = _build_summary(combined["issues"])
+    combined["not_scanned"] = [{"name": names[a], "reason": _store[a].get("error_detail") or "błąd analizy"}
+                               for a in analysis_ids if _store.get(a, {}).get("status") == "error"]
+    combined["scope"] = scope or None
+
     out = _new_output_dir()
-    XLSXReportGenerator().generate_file(pages, str(out / SUMMARY_XLSX))
-    DOCXReportGenerator().generate_file(_combine_analysis_reports(completed), str(out / SUMMARY_DOCX))
+    XLSXReportGenerator().generate_file(
+        pages, str(out / SUMMARY_XLSX),
+        coverage=coverage_matrix(combined["issues"], combined["not_applicable"]),
+        client=client_summary(combined),
+        all_issues=all_issue_rows([(names[a], _store[a].get("issues", [])) for a in completed]),
+        skipped=scope["skipped"] if scope else None,
+    )
+    DOCXReportGenerator().generate_file(combined, str(out / SUMMARY_DOCX))
     return out
 
 
@@ -334,12 +400,55 @@ async def _audit_folder(src: Path, files: list[Path]) -> None:
         _store[analysis_id]["file_id"] = file_id
 
         async with semaphore:
-            await asyncio.to_thread(_run_analysis_sync, file_id, analysis_id)
+            if _audit_state["cancel"]:
+                _store[analysis_id].update(status="error", error_detail=CANCELLED)
+            else:
+                await asyncio.to_thread(_run_analysis_sync, file_id, analysis_id)
         _store.pop(file_id, None)  # surowy MHTML nie jest juz potrzebny — zwalniamy pamiec
 
+    await _finish_audit([_load_one(p) for p in files])
+
+
+async def _audit_urls(urls: list[str]) -> None:
+    """Audyt adresów URL w Edge (po dwie strony naraz), potem raport zbiorczy."""
+    semaphore = asyncio.Semaphore(2)
+
+    async def _one(url: str) -> None:
+        analysis_id = _new_url_entry(url)
+        async with semaphore:
+            if _audit_state["cancel"]:
+                _store[analysis_id].update(status="error", error_detail=CANCELLED)
+            else:
+                await asyncio.to_thread(_run_url_analysis_sync, analysis_id, url)
+
+    await _finish_audit([_one(u) for u in urls])
+
+
+async def _audit_site(start: str, owner_consent: bool) -> None:
+    """Crawl serwisu (W3) w jednym wątku z jednym Edge; strony trafiają do listy na bieżąco."""
+    scope: dict = {}
+
+    def run() -> None:
+        from app.core.crawler import crawl
+
+        def on_page(url: str, result) -> None:
+            analysis_id = _new_url_entry(url)
+            if isinstance(result, Exception):
+                _store[analysis_id].update(status="error", progress=0, error_detail=f"Nie zbadano: {result}")
+                return
+            _complete(analysis_id, result, _title(result.html), url)
+            _store[analysis_id].pop("parsed_html", None)  # pamięć nie rośnie z liczbą stron
+
+        scope.update(crawl(start, on_page, owner_consent=owner_consent,
+                           should_stop=lambda: _audit_state["cancel"]).as_dict())
+
+    await _finish_audit([asyncio.to_thread(run)], scope)
+
+
+async def _finish_audit(jobs: list, scope: dict | None = None) -> None:
     try:
-        await asyncio.gather(*[_load_one(p) for p in files])
-        out = await asyncio.to_thread(_save_audit_summary, list(_preloaded_analyses))
+        await asyncio.gather(*jobs)
+        out = await asyncio.to_thread(_save_audit_summary, list(_preloaded_analyses), scope)
         _audit_state["output_dir"] = str(out)
         print(f"[audyt] Zapisano raport zbiorczy: {out}")
     except Exception as exc:
@@ -355,7 +464,7 @@ async def _audit_folder(src: Path, files: list[Path]) -> None:
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "version": "1.0.0-dev", "timestamp": time.time()}
+    return {"status": "ok", "version": __version__, "timestamp": time.time()}
 
 
 # ----------------------------------------------
@@ -500,9 +609,73 @@ async def audit_folder(payload: dict):
         raise HTTPException(status_code=400, detail="W folderze nie ma plików .mhtml ani .mht.")
 
     _preloaded_analyses.clear()
-    _audit_state.update(running=True, output_dir=None, error=None)
+    _audit_state.update(running=True, output_dir=None, error=None, cancel=False)
     _audit_task = asyncio.create_task(_audit_folder(src, files))
     return {"files": len(files)}
+
+
+MAX_URLS = 100
+
+
+@app.post("/api/audit-url")
+async def audit_url_endpoint(payload: dict):
+    """Audyt w tle jednego adresu (url) lub listy (urls). Adresy lokalne i prywatne są odrzucane."""
+    global _audit_task
+    from app.core.browser_audit import blocked_reason
+
+    raw = payload.get("urls", payload.get("url")) if isinstance(payload, dict) else None
+    raw = [raw] if isinstance(raw, str) else raw
+    if not isinstance(raw, list) or not all(isinstance(u, str) for u in raw):
+        raise HTTPException(status_code=400, detail="Podaj adres (url) albo listę adresów (urls).")
+    urls = list(dict.fromkeys(u.strip() for u in raw if u.strip()))
+    if not urls:
+        raise HTTPException(status_code=400, detail="Lista adresów jest pusta.")
+    if len(urls) > MAX_URLS:
+        raise HTTPException(status_code=400, detail=f"Najwyżej {MAX_URLS} adresów w jednym audycie.")
+    for u in urls:
+        if reason := await asyncio.to_thread(blocked_reason, u):
+            raise HTTPException(status_code=400, detail=f"Adres {u} odrzucony: {reason}.")
+    if _audit_state["running"]:
+        raise HTTPException(status_code=409, detail="Audyt już trwa. Poczekaj na jego zakończenie.")
+
+    _preloaded_analyses.clear()
+    _audit_state.update(running=True, output_dir=None, error=None, cancel=False)
+    _audit_task = asyncio.create_task(_audit_urls(urls))
+    return {"urls": len(urls)}
+
+
+@app.post("/api/audit-site")
+async def audit_site_endpoint(payload: dict):
+    """Audyt całego serwisu od adresu startowego (sitemap.xml, potem linki na tym samym hoście)."""
+    global _audit_task
+    from app.core.browser_audit import blocked_reason
+    from app.core.crawler import clean_url
+
+    raw = payload.get("url") if isinstance(payload, dict) else None
+    start = clean_url(raw) if isinstance(raw, str) else None
+    if not start:
+        raise HTTPException(status_code=400, detail="Podaj adres startowy serwisu (http lub https).")
+    if reason := await asyncio.to_thread(blocked_reason, start):
+        raise HTTPException(status_code=400, detail=f"Adres {start} odrzucony: {reason}.")
+    if _audit_state["running"]:
+        raise HTTPException(status_code=409, detail="Audyt już trwa. Poczekaj na jego zakończenie.")
+
+    _preloaded_analyses.clear()
+    _audit_state.update(running=True, output_dir=None, error=None, cancel=False)
+    _audit_task = asyncio.create_task(_audit_site(start, payload.get("owner_consent") is True))
+    return {"start": start}
+
+
+@app.post("/api/audit-cancel")
+async def audit_cancel():
+    """„Przerwij i zapisz”: kolejne strony nie są badane, Edge jest zamykany, raport częściowy zostaje zapisany."""
+    from app.core.browser_audit import kill_browser_processes
+
+    if not _audit_state["running"]:
+        raise HTTPException(status_code=409, detail="Żaden audyt nie trwa.")
+    _audit_state["cancel"] = True
+    await asyncio.to_thread(kill_browser_processes)
+    return {"cancelled": True}
 
 
 @app.get("/api/preloaded")
@@ -520,6 +693,7 @@ async def get_preloaded():
             "progress":      r.get("progress", 0),
             "analysis_date": r.get("analysis_date"),
             "summary":       r.get("summary"),
+            "engine":        r.get("engine"),
             "error_detail":  r.get("error_detail"),
         })
     return {"preloaded": result, "total": len(result), **_audit_state}
@@ -553,6 +727,37 @@ async def get_report(analysis_id: str):
     # Nie zwracamy surowego HTML do klienta (moze byc duzy)
     safe = {k: v for k, v in r.items() if k not in ("content", "parsed_html")}
     return safe
+
+
+@app.post("/api/report/{analysis_id}/declaration-status")
+async def set_declaration_status(analysis_id: str, payload: dict):
+    """Status deklaracji wybrany przez audytora; null = do uzupełnienia. Serwer pilnuje reguł „zgodna”."""
+    r = _store.get(analysis_id)
+    if not r or r.get("status") != "completed":
+        raise HTTPException(status_code=404, detail="Raport niedostępny")
+    status = payload.get("status") if isinstance(payload, dict) else None
+    if status is not None and status not in DECLARATION_STATUSES:
+        raise HTTPException(status_code=400, detail="Nieznany status deklaracji.")
+    if status == "zgodna":
+        if violated_criteria(r.get("issues", [])):
+            raise HTTPException(status_code=400, detail="Status „zgodna” jest niedostępny: testy automatyczne wykryły naruszenia.")
+        if payload.get("manual_verified") is not True:
+            raise HTTPException(status_code=400, detail="Status „zgodna” wymaga potwierdzenia weryfikacji ręcznej.")
+    r["declaration_status"] = status
+    return {"declaration_status": status}
+
+
+@app.post("/api/report/{analysis_id}/entity-type")
+async def set_entity_type(analysis_id: str, payload: dict):
+    """Rodzaj podmiotu: publiczny (ustawa z 2019 r.) albo prywatny (EAA) — zmienia podstawę prawną w raportach."""
+    r = _store.get(analysis_id)
+    if not r or r.get("status") != "completed":
+        raise HTTPException(status_code=404, detail="Raport niedostępny")
+    entity = payload.get("entity_type") if isinstance(payload, dict) else None
+    if entity not in (ENTITY_PUBLIC, ENTITY_PRIVATE):
+        raise HTTPException(status_code=400, detail="Rodzaj podmiotu: publiczny albo prywatny.")
+    r["entity_type"] = entity
+    return {"entity_type": entity}
 
 
 @app.post("/api/reports/combine")
@@ -632,13 +837,13 @@ async def export_report(analysis_id: str, format: str):
     # XLSX
     if format == "xlsx":
         try:
-            from app.services.issue_mapper import IssueMapper, resolve_page_prefix
+            from app.services.issue_mapper import IssueMapper, client_summary, coverage_matrix, resolve_page_prefix
             from app.services.xlsx_report_generator import XLSXReportGenerator
             from app.services.focus_order_analyzer import FocusOrderAnalyzer
 
             filename_base = r.get("filename", "raport").rsplit(".", 1)[0]
             sheet_name    = filename_base[:31] or "Analiza"
-            prefix        = resolve_page_prefix(filename_base)
+            prefix        = resolve_page_prefix(1)
 
             # Analiza kolejnosci fokusa — wymaga HTML z pliku MHTML
             focus_steps = None
@@ -661,7 +866,9 @@ async def export_report(analysis_id: str, format: str):
             )
 
             gen        = XLSXReportGenerator()
-            xlsx_bytes = gen.generate_bytes([page], focus_steps=focus_steps)
+            xlsx_bytes = gen.generate_bytes([page], focus_steps=focus_steps,
+                                            coverage=coverage_matrix(r.get("issues", []), r.get("not_applicable") or ()),
+                                            client=client_summary(r))
 
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Błąd generowania XLSX: {exc}")

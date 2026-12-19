@@ -21,6 +21,7 @@ import datetime
 import re
 from typing import Iterable
 
+from app.data.report_texts import DISCLAIMER, STATUS_TBD, TOTAL_CRITERIA, finding
 from app.data.wcag_descriptions import WCAG_CRITERIA, PILLAR_NAMES
 
 # ---------------------------------------------------------------------------
@@ -30,8 +31,7 @@ from app.data.wcag_descriptions import WCAG_CRITERIA, PILLAR_NAMES
 _CRITERION_ID_RE = re.compile(r"(\d+\.\d+\.\d+)")
 
 #: Baseline kryteriow wg zalacznika do ustawy o dostepnosci cyfrowej (WCAG 2.1 A+AA).
-#: We wzorze raportu uzyto 49; dataset WCAG_CRITERIA zawiera 50 kryteriow A+AA.
-LEGAL_BASELINE_CRITERIA = 49
+LEGAL_BASELINE_CRITERIA = TOTAL_CRITERIA
 
 #: Ranking severity (wyzszy = powazniejszy) — do wyznaczania priorytetu i sortowania.
 _SEVERITY_RANK = {"critical": 3, "major": 2, "minor": 1, "warning": 0}
@@ -246,16 +246,9 @@ def _aggregate(reports: list[dict]) -> dict:
     a_violated = sum(1 for e in violated if e["level"] == "A")
     aa_violated = sum(1 for e in violated if e["level"] == "AA")
     total_violated = len(violated)
-    compliant = max(0, LEGAL_BASELINE_CRITERIA - total_violated)
-    compliant_pct = round(100.0 * compliant / LEGAL_BASELINE_CRITERIA) if LEGAL_BASELINE_CRITERIA else 0
-
-    # Stan dostepnosci
-    if total_violated == 0:
-        stan = "ZGODNA"
-    elif critical_issue_count == 0 and compliant_pct >= 80:
-        stan = "CZĘŚCIOWO ZGODNA"
-    else:
-        stan = "NIEZGODNA"
+    # Narzedzie nigdy nie orzeka zgodnosci — status wybiera audytor (issue #4)
+    stan = STATUS_TBD
+    all_issues = [i for r in reports for i in (r.get("issues") or [])]
 
     # Rozklad wg zasad (pillar_num 1..4)
     pillars = []
@@ -291,8 +284,7 @@ def _aggregate(reports: list[dict]) -> dict:
         "a_violated": a_violated,
         "aa_violated": aa_violated,
         "total_violated": total_violated,
-        "compliant": compliant,
-        "compliant_pct": compliant_pct,
+        "finding": finding(all_issues),
         "critical_issue_count": critical_issue_count,
         "stan": stan,
         "pillars": pillars,
@@ -326,6 +318,8 @@ class MarkdownReportGenerator:
         w("zgodnie z wymaganiami WCAG 2.1 na poziomie AA")
         w(f"**Data sporządzenia:** {date_str}")
         w("")
+        w(f"> **Zastrzeżenie:** {DISCLAIMER}")
+        w("")
         w("| Pozycja | Wartość |")
         w("|---------|---------|")
         w(f"| Wykonawca / Audytor | {_cell(ph('auditor', 'nazwa i adres wykonawcy audytu'))} |")
@@ -357,8 +351,6 @@ class MarkdownReportGenerator:
           f"{self._pct(agg['aa_violated'])} |")
         w(f"| Kryteria NARUSZONE ŁĄCZNIE | {agg['total_violated']} | "
           f"{self._pct(agg['total_violated'])} |")
-        w(f"| Kryteria ZGODNE (potwierdzone) | {agg['compliant']} | "
-          f"{agg['compliant_pct']}% |")
         w(f"| Błędy KRYTYCZNE (uniemożliwiające dostęp AT) | {agg['critical_issue_count']} | — |")
         w("")
 
@@ -401,11 +393,7 @@ class MarkdownReportGenerator:
 
         # --- §3 Stan dostepnosci i wyniki ---
         w("# 3. Stan dostępności cyfrowej i wyniki audytu")
-        w(f"Na podstawie przeprowadzonego badania stwierdza się, że audytowany system jest "
-          f"**{agg['stan'].lower()}** z załącznikiem do ustawy. Stwierdzono naruszenia w "
-          f"{agg['total_violated']} z {LEGAL_BASELINE_CRITERIA} kryteriów "
-          f"({self._pct(agg['total_violated'])}); poziom zgodności wynosi co najmniej "
-          f"{agg['compliant_pct']}%.")
+        w(f"{agg['finding']} Stan dostępności: **{agg['stan']}**.")
         w("")
 
         w("## 3.1. Szczegółowe wyniki per kryterium sukcesu")
@@ -455,15 +443,15 @@ class MarkdownReportGenerator:
             w("Nie wykryto naruszeń kryteriów sukcesu WCAG 2.1 AA w analizowanych podstronach.")
             w("")
 
-        w("## 3.2. Elementy spełnione — dobre praktyki")
-        w("Poniższe kryteria zostały sprawdzone i nie wykryto w nich naruszeń — stanowią "
-          "wzorce do replikacji przy naprawie pozostałych komponentów.")
+        w("## 3.2. Kryteria bez wykrytych naruszeń w testach automatycznych")
+        w("Testy automatyczne nie wykryły w nich naruszeń. Nie oznacza to, że są spełnione — "
+          "potwierdza to dopiero weryfikacja ręczna.")
         if agg["good"]:
             w("| Kryterium | Nazwa | Poz. | Komentarz |")
             w("|-----------|-------|------|-----------|")
             for g in agg["good"]:
                 w(f"| {g['id']} | {_cell(g['name'])} | {g['level']} | "
-                  "Sprawdzone automatycznie — brak naruszeń |")
+                  "Brak wykrytych naruszeń w testach automatycznych |")
         else:
             w("_Brak kryteriów sprawdzonych bez naruszeń._")
         w("")
@@ -572,8 +560,7 @@ class MarkdownReportGenerator:
     def _key_findings(agg: dict) -> list[str]:
         findings = [
             f"System narusza {agg['total_violated']} z {LEGAL_BASELINE_CRITERIA} kryteriów "
-            f"sukcesu WCAG 2.1 ({MarkdownReportGenerator._pct(agg['total_violated'])}). "
-            f"Poziom zgodności wynosi co najmniej {agg['compliant_pct']}%.",
+            f"sukcesu WCAG 2.1 ({MarkdownReportGenerator._pct(agg['total_violated'])}).",
             f"Zidentyfikowano {agg['critical_issue_count']} błędów krytycznych, blokujących "
             "dostęp dla użytkowników technologii wspomagających.",
         ]
@@ -599,7 +586,7 @@ class MarkdownReportGenerator:
     @staticmethod
     def _conclusion_narrative(agg: dict) -> str:
         return (
-            f"Audytowany system wykazuje stan dostępności: **{agg['stan']}**. Stwierdzone błędy "
+            f"{agg['finding']} Stan dostępności: **{agg['stan']}**. Stwierdzone błędy "
             f"({agg['total_violated']} naruszonych kryteriów, w tym {agg['critical_issue_count']} "
             "krytycznych) mają w znacznej części charakter systemowy — naprawa w szablonie "
             "aplikacji pozwoli usunąć problem na wielu podstronach jednocześnie. System wymaga "
